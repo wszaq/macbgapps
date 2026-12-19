@@ -1,0 +1,15 @@
+{
+  "uid": 501,
+  "commands": {
+    "docker ps -a --format {{json .}}": {
+      "status": 1,
+      "stdout": "",
+      "stderr": "Cannot connect to the Docker daemon at unix:///Users/aurora/.colima/default/docker.sock. Is the docker daemon running?\n"
+    },
+    "colima status": {
+      "status": 1,
+      "stdout": "",
+      "stderr": "time=\"2026-12-19T22:39:44+01:00\" level=fatal msg=\"colima is not running\"\n"
+    }
+  }
+}

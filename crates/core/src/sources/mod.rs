@@ -1,7 +1,11 @@
 //! Each background source is one private module that implements `BgSource`.
 //! To add a source: write the module, then add one line to `all()`.
 
+mod cron;
+mod docker;
 mod launch_agents;
+mod library;
+mod login_items;
 
 use crate::{ApplyError, Host, Item, Source, Switch};
 
@@ -28,5 +32,11 @@ pub(crate) trait BgSource {
 }
 
 pub(crate) fn all() -> Vec<Box<dyn BgSource>> {
-    vec![Box::new(launch_agents::LaunchAgents)]
+    vec![
+        Box::new(launch_agents::LaunchAgents),
+        Box::new(library::Library),
+        Box::new(login_items::LoginItems),
+        Box::new(docker::Docker),
+        Box::new(cron::Cron),
+    ]
 }

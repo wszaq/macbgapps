@@ -1,0 +1,10 @@
+{
+  "uid": 501,
+  "commands": {
+    "docker ps -a --format {{json .}}": {
+      "status": 1,
+      "stdout": "",
+      "stderr": "permission denied\n"
+    }
+  }
+}

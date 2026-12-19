@@ -137,10 +137,6 @@ fn a_failing_source_becomes_a_warning_and_list_still_returns() {
 #[test]
 fn list_of_one_source_runs_only_that_source() {
     let host = fixture("basic");
-    let listing = Inventory::new(&host).list(Some(Source::Cron));
-    assert_eq!((listing.items, listing.warnings), (vec![], vec![]));
-    assert_eq!(host.calls(), vec![]);
-
     let listing = Inventory::new(&host).list(Some(Source::LaunchAgent));
     assert_eq!(listing.items.len(), 6);
     let commands: Vec<String> = host.calls().into_iter().map(|c| c.command).collect();
@@ -283,4 +279,508 @@ fn a_refused_action_runs_no_command_and_writes_no_log() {
         .apply("launch-agent:com.nope", Switch::Active, false)
         .unwrap_err();
     assert!(log_lines(&host).is_empty());
+}
+
+// Docker and Colima.
+
+#[test]
+fn lists_containers_with_state_restart_policy_and_last_exit() {
+    let host = fixture("docker");
+    let listing = Inventory::new(&host).list(Some(Source::Container));
+    assert_eq!(listing.warnings, vec![]);
+    let items = listing.items;
+    let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["container:web", "container:worker", "container:cache"]
+    );
+
+    let web = item(&items, "container:web");
+    assert_eq!(web.source, Source::Container);
+    assert_eq!(web.name, "web");
+    assert_eq!(web.detail, "nginx:1.27, Up 2 hours");
+    assert_eq!(
+        (web.active, web.autostart, web.last_exit),
+        (Some(true), Some(true), None)
+    );
+    assert_eq!(web.switches, vec![Switch::Active, Switch::Autostart]);
+    assert_eq!(web.read_only, None);
+
+    let worker = item(&items, "container:worker");
+    assert_eq!(
+        (worker.active, worker.autostart, worker.last_exit),
+        (Some(false), Some(false), Some(1))
+    );
+    assert_eq!(item(&items, "container:cache").autostart, Some(true));
+}
+
+#[test]
+fn a_down_docker_daemon_gives_no_containers_and_no_warning() {
+    let host = fixture("docker-down");
+    let listing = Inventory::new(&host).list(None);
+    let docker: Vec<&Item> = listing
+        .items
+        .iter()
+        .filter(|i| i.source == Source::Container)
+        .collect();
+    assert!(docker.is_empty());
+    assert!(
+        !listing.warnings.iter().any(|w| w.source == "docker"),
+        "{:?}",
+        listing.warnings
+    );
+}
+
+// Cron source. The `cron` fixture crontab has comments, env lines, a blank
+// line, three active entries and one entry that is switched off by our marker.
+
+const SYNC: &str = "cron:b5627077af";
+const WEEKLY: &str = "cron:818135d681";
+
+#[test]
+fn lists_cron_entries_and_skips_comments_blank_and_env_lines() {
+    let host = fixture("cron");
+    let listing = Inventory::new(&host).list(Some(Source::Cron));
+    assert_eq!(listing.warnings, vec![]);
+    let ids: Vec<&str> = listing.items.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, [SYNC, "cron:816d5b9452", "cron:34b78f8547", WEEKLY]);
+    let sync = item(&listing.items, SYNC);
+    assert_eq!(sync.source, Source::Cron);
+    assert_eq!(sync.name, "/opt/sync.sh --quiet");
+    assert_eq!(sync.schedule.as_deref(), Some("*/15 * * * *"));
+    assert_eq!(
+        (sync.active, sync.autostart, &sync.switches),
+        (Some(true), None, &vec![Switch::Active])
+    );
+}
+
+#[test]
+fn colima_is_active_when_colima_status_exits_0() {
+    let up = fixture("docker");
+    let items = Inventory::new(&up).list(Some(Source::Colima)).items;
+    let vm = item(&items, "colima:default");
+    assert_eq!(vm.source, Source::Colima);
+    assert_eq!((vm.active, vm.autostart), (Some(true), None));
+    assert_eq!(vm.switches, vec![Switch::Active]);
+
+    let down = fixture("docker-down");
+    let items = Inventory::new(&down).list(Some(Source::Colima)).items;
+    assert_eq!(item(&items, "colima:default").active, Some(false));
+}
+
+#[test]
+fn any_other_docker_ps_failure_is_a_warning() {
+    let host = fixture("docker-ps-fails");
+    let listing = Inventory::new(&host).list(Some(Source::Container));
+    assert_eq!(
+        listing.warnings,
+        vec![Warning {
+            source: "docker".into(),
+            message: "docker ps failed: permission denied".into()
+        }]
+    );
+}
+
+// The `docker-control` fixture answers each lookup, then the re-list after
+// the change. web: running, restart "always" -> stopped, "no". worker: the
+// reverse. `docker inspect` has three answers because autostart reads the
+// old policy once more. Colima: running -> stopped.
+
+#[test]
+fn active_off_stops_the_container_and_returns_the_new_state() {
+    let host = fixture("docker-control");
+    let now = Inventory::new(&host)
+        .apply("container:web", Switch::Active, false)
+        .unwrap();
+    assert!(commands(&host).contains(&"docker stop web".to_string()));
+    assert_eq!(now.active, Some(false));
+}
+
+#[test]
+fn active_on_starts_the_container() {
+    let host = fixture("docker-control");
+    let now = Inventory::new(&host)
+        .apply("container:worker", Switch::Active, true)
+        .unwrap();
+    assert!(commands(&host).contains(&"docker start worker".to_string()));
+    assert_eq!(now.active, Some(true));
+}
+
+fn notes(host: &FixtureHost) -> Vec<(String, String)> {
+    log_lines(host)
+        .iter()
+        .filter_map(|l| {
+            Some((
+                l["id"].as_str()?.to_string(),
+                l["note"].as_str()?.to_string(),
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn cron_specials_and_marker_lines_are_entries() {
+    let host = fixture("cron");
+    let items = Inventory::new(&host).list(Some(Source::Cron)).items;
+    let boot = item(&items, "cron:816d5b9452");
+    assert_eq!(boot.schedule.as_deref(), Some("@reboot"));
+    assert_eq!(boot.name, "/opt/boot.sh");
+    let daily = item(&items, "cron:34b78f8547");
+    assert_eq!(daily.schedule.as_deref(), Some("@daily"));
+    assert_eq!(daily.name, "FOO=1 /opt/clean.sh");
+    let weekly = item(&items, WEEKLY);
+    assert_eq!(weekly.active, Some(false));
+    assert_eq!(weekly.schedule.as_deref(), Some("30 3 * * 1"));
+}
+
+#[test]
+fn no_crontab_for_user_is_an_empty_list_not_a_warning() {
+    let host = fixture("cron-empty");
+    let listing = Inventory::new(&host).list(Some(Source::Cron));
+    assert_eq!((listing.items, listing.warnings), (vec![], vec![]));
+}
+
+// The cron fixtures answer `crontab -l` three times: for the lookup, for the
+// read inside apply, and for the list after the change.
+
+fn crontab_stdin(host: &FixtureHost) -> Vec<String> {
+    host.calls()
+        .into_iter()
+        .filter(|c| c.command == "crontab -")
+        .map(|c| c.stdin.unwrap())
+        .collect()
+}
+
+#[test]
+fn autostart_off_sets_restart_no_and_notes_the_old_policy_in_the_log() {
+    let host = fixture("docker-control");
+    let now = Inventory::new(&host)
+        .apply("container:web", Switch::Autostart, false)
+        .unwrap();
+    assert!(commands(&host).contains(&"docker update --restart no web".to_string()));
+    assert_eq!(now.autostart, Some(false));
+    assert_eq!(
+        notes(&host),
+        [(
+            "container:web".to_string(),
+            "old restart policy: always".to_string()
+        )]
+    );
+    // The normal action line is still there, and the note line is not it.
+    let actions = log_lines(&host)
+        .into_iter()
+        .filter(|l| l["note"].is_null())
+        .count();
+    assert_eq!(actions, 1);
+}
+
+#[test]
+fn autostart_on_sets_restart_unless_stopped() {
+    let host = fixture("docker-control");
+    let now = Inventory::new(&host)
+        .apply("container:worker", Switch::Autostart, true)
+        .unwrap();
+    assert!(commands(&host).contains(&"docker update --restart unless-stopped worker".to_string()));
+    assert_eq!(now.autostart, Some(true));
+    assert_eq!(
+        notes(&host),
+        [(
+            "container:worker".to_string(),
+            "old restart policy: no".to_string()
+        )]
+    );
+}
+
+#[test]
+fn cron_off_comments_the_line_and_keeps_its_id() {
+    let host = fixture("cron");
+    let now = Inventory::new(&host)
+        .apply(SYNC, Switch::Active, false)
+        .unwrap();
+    assert_eq!((now.id.as_str(), now.active), (SYNC, Some(false)));
+    let expected = "# Mission Control vault snapshot push moved to launchd\n\
+        MAILTO=adam@example.com\nPATH=/usr/local/bin:/usr/bin\n\n\
+        #macbgapps-off# */15 * * * * /opt/sync.sh --quiet\n\
+        @reboot /opt/boot.sh\n@daily FOO=1 /opt/clean.sh\n\
+        #macbgapps-off# 30 3 * * 1 /opt/weekly.sh\n";
+    assert_eq!(crontab_stdin(&host), [expected]);
+}
+
+#[test]
+fn cron_on_removes_the_marker() {
+    let host = fixture("cron-on");
+    let now = Inventory::new(&host)
+        .apply(WEEKLY, Switch::Active, true)
+        .unwrap();
+    assert_eq!((now.id.as_str(), now.active), (WEEKLY, Some(true)));
+    let sent = &crontab_stdin(&host)[0];
+    assert!(sent.contains("\n30 3 * * 1 /opt/weekly.sh\n"), "{sent}");
+    assert!(!sent.contains("weekly.sh\n#macbgapps"), "{sent}");
+    assert_eq!(sent.matches("#macbgapps-off#").count(), 0, "{sent}");
+}
+
+#[test]
+fn cron_change_copies_the_old_crontab_to_a_backup_file_first() {
+    let host = fixture("cron");
+    Inventory::new(&host)
+        .apply(SYNC, Switch::Active, false)
+        .unwrap();
+    let dir = host
+        .home()
+        .join("Library/Application Support/macbgapps/backups");
+    let files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(files.len(), 1);
+    let name = files[0].file_name().unwrap().to_str().unwrap();
+    // crontab-YYYYMMDDTHHMMSSZ is 24 characters
+    assert!(
+        name.starts_with("crontab-20") && name.ends_with('Z') && name.len() == 24,
+        "{name}"
+    );
+    let saved = std::fs::read_to_string(&files[0]).unwrap();
+    assert!(
+        saved.contains("*/15 * * * * /opt/sync.sh --quiet\n"),
+        "{saved}"
+    );
+    assert!(!saved.contains("#macbgapps-off# */15"), "{saved}");
+    assert!(
+        saved.contains("#macbgapps-off# 30 3"),
+        "backup must be the old text"
+    );
+}
+
+#[test]
+fn colima_active_off_runs_colima_stop() {
+    let host = fixture("docker-control");
+    let now = Inventory::new(&host)
+        .apply("colima:default", Switch::Active, false)
+        .unwrap();
+    assert!(commands(&host).contains(&"colima stop".to_string()));
+    assert_eq!(now.active, Some(false));
+}
+
+#[test]
+fn colima_active_on_runs_colima_start() {
+    let host = fixture("docker-control");
+    let _ = Inventory::new(&host).apply("colima:default", Switch::Active, true);
+    assert!(commands(&host).contains(&"colima start".to_string()));
+}
+
+#[test]
+fn colima_has_no_autostart_switch() {
+    let host = fixture("docker");
+    let err = Inventory::new(&host)
+        .apply("colima:default", Switch::Autostart, true)
+        .unwrap_err();
+    assert!(matches!(err, ApplyError::Unsupported(_)), "{err:?}");
+}
+
+#[test]
+fn a_failed_docker_command_returns_its_stderr() {
+    let host = fixture("docker-control");
+    let err = Inventory::new(&host)
+        .apply("container:cache", Switch::Active, false)
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ApplyError::Failed("Error response from daemon: cannot stop cache".into())
+    );
+}
+
+#[test]
+fn two_cron_changes_in_one_second_keep_two_backups() {
+    let host = fixture("cron");
+    let inv = Inventory::new(&host);
+    inv.apply(SYNC, Switch::Active, false).unwrap();
+    // The fixture answers a third and later calls with the changed text,
+    // so this second change sees SYNC already off and then switches WEEKLY on.
+    inv.apply(WEEKLY, Switch::Active, true).unwrap();
+    let dir = host
+        .home()
+        .join("Library/Application Support/macbgapps/backups");
+    assert_eq!(std::fs::read_dir(dir).unwrap().count(), 2);
+}
+
+#[test]
+fn a_cron_item_already_in_the_wanted_state_writes_nothing() {
+    let host = fixture("cron");
+    Inventory::new(&host)
+        .apply(WEEKLY, Switch::Active, false)
+        .unwrap();
+    assert_eq!(crontab_stdin(&host), Vec::<String>::new());
+    assert!(!host
+        .home()
+        .join("Library/Application Support/macbgapps/backups")
+        .exists());
+}
+
+#[test]
+fn a_failed_crontab_write_returns_its_stderr_and_logs_ok_false() {
+    let host = fixture("cron-fails");
+    let err = Inventory::new(&host)
+        .apply(SYNC, Switch::Active, false)
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ApplyError::Failed("crontab: installing new crontab failed".into())
+    );
+    let lines = log_lines(&host);
+    assert_eq!(
+        (lines.len(), &lines[0]["ok"]),
+        (1, &serde_json::json!(false))
+    );
+}
+
+// Slice: /Library agents and daemons (read-only).
+
+#[test]
+fn lists_library_agents_and_daemons_as_read_only() {
+    let host = fixture("library");
+    let items = Inventory::new(&host).list(Some(Source::SystemAgent)).items;
+    assert_eq!(items.len(), 1);
+    let agent = item(&items, "system-agent:com.vendor.updater");
+    assert_eq!(agent.detail, "/Library/Vendor/updater --check");
+    assert_eq!(agent.schedule.as_deref(), Some("every 1h"));
+    assert_eq!(agent.read_only.as_deref(), Some("needs admin"));
+    assert_eq!(agent.switches, vec![]);
+
+    let items = Inventory::new(&host).list(Some(Source::SystemDaemon)).items;
+    let daemon = item(&items, "system-daemon:com.vendor.helper");
+    assert_eq!(daemon.source, Source::SystemDaemon);
+    assert_eq!(daemon.schedule.as_deref(), Some("at load"));
+    assert_eq!(daemon.read_only.as_deref(), Some("needs admin"));
+    assert_eq!(host.calls(), vec![], "listing /Library runs no command");
+}
+
+#[test]
+fn a_read_only_item_refuses_set_and_runs_no_command() {
+    let host = fixture("library");
+    let err = Inventory::new(&host)
+        .apply("system-daemon:com.vendor.helper", Switch::Active, false)
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ApplyError::Unsupported("system-daemon:com.vendor.helper is read-only: needs admin".into())
+    );
+    assert_eq!(host.calls(), vec![]);
+    assert!(log_lines(&host).is_empty());
+}
+
+// Slice: Login Items. The `login-items*` fixtures answer one osascript call
+// per list: "name<TAB>path" lines, and `ps` for running apps. `login-items`
+// and `login-items-on` answer osascript twice (before and after the change).
+
+fn state_json(host: &FixtureHost) -> serde_json::Value {
+    let path = host
+        .home()
+        .join("Library/Application Support/macbgapps/state.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_else(|_| "{}".into())).unwrap()
+}
+
+#[test]
+fn lists_login_items_with_path_running_state_and_saved_items() {
+    let host = fixture("login-items");
+    let items = Inventory::new(&host).list(Some(Source::LoginItem)).items;
+    let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "login-item:Plaud",
+            "login-item:Grok, Bot",
+            "login-item:Nod",
+            "login-item:Old App"
+        ]
+    );
+    let plaud = item(&items, "login-item:Plaud");
+    assert_eq!(plaud.detail, "/Applications/Plaud.app");
+    assert_eq!(
+        (plaud.active, plaud.pid, plaud.autostart),
+        (Some(true), Some(991), Some(true))
+    );
+    assert_eq!(plaud.switches, vec![Switch::Autostart]);
+    assert_eq!(plaud.read_only, None);
+    let nod = item(&items, "login-item:Nod");
+    assert_eq!((nod.active, nod.pid), (Some(false), None));
+    // A comma in the name does not split it.
+    assert_eq!(
+        item(&items, "login-item:Grok, Bot").detail,
+        "/Applications/Grok Bot.app"
+    );
+    // An item that we removed stays listed from state.json, with autostart off.
+    let old = item(&items, "login-item:Old App");
+    assert_eq!(old.detail, "/Applications/Old App.app");
+    assert_eq!((old.autostart, old.active), (Some(false), Some(false)));
+    assert_eq!(commands(&host), ["osascript -e tell application \"System Events\" -e set out to \"\" -e repeat with i in login items -e set out to out & name of i & tab & path of i & linefeed -e end repeat -e return out -e end tell", "ps -axo pid=,comm="]);
+}
+
+#[test]
+fn a_login_items_failure_becomes_a_warning() {
+    let host = fixture("login-items-denied");
+    let listing = Inventory::new(&host).list(Some(Source::LoginItem));
+    assert_eq!(listing.items, vec![]);
+    assert_eq!(listing.warnings.len(), 1);
+    assert_eq!(listing.warnings[0].source, "login-items");
+    assert!(listing.warnings[0].message.contains("-1743"));
+}
+
+#[test]
+fn login_item_autostart_off_saves_the_path_then_deletes_the_item() {
+    let host = fixture("login-items");
+    let now = Inventory::new(&host)
+        .apply("login-item:Nod", Switch::Autostart, false)
+        .unwrap();
+    assert_eq!(
+        commands(&host)
+            .iter()
+            .filter(|c| c.contains("delete login item"))
+            .collect::<Vec<_>>(),
+        ["osascript -e tell application \"System Events\" to delete login item \"Nod\""]
+    );
+    assert_eq!(
+        state_json(&host),
+        serde_json::json!({"login_items": [
+            {"name": "Old App", "path": "/Applications/Old App.app"},
+            {"name": "Nod", "path": "/Applications/Nod.app"}]})
+    );
+    assert_eq!(
+        (now.autostart, now.detail.as_str()),
+        (Some(false), "/Applications/Nod.app")
+    );
+    assert_eq!(log_lines(&host)[0]["id"], "login-item:Nod");
+}
+
+#[test]
+fn login_item_autostart_on_makes_it_from_the_saved_path_and_clears_the_state() {
+    let host = fixture("login-items-on");
+    let now = Inventory::new(&host)
+        .apply("login-item:Nod", Switch::Autostart, true)
+        .unwrap();
+    assert!(commands(&host).contains(&"osascript -e tell application \"System Events\" to make login item at end with properties {path:\"/Applications/Nod.app\", hidden:false}".to_string()));
+    assert_eq!(state_json(&host), serde_json::json!({"login_items": []}));
+    assert_eq!(now.autostart, Some(true));
+}
+
+#[test]
+fn a_failed_login_item_delete_keeps_the_item_and_leaves_no_saved_copy() {
+    let host = fixture("login-items-fail");
+    let err = Inventory::new(&host)
+        .apply("login-item:Nod", Switch::Autostart, false)
+        .unwrap_err();
+    assert!(
+        matches!(&err, ApplyError::Failed(t) if t.contains("-1728")),
+        "{err:?}"
+    );
+    assert_eq!(state_json(&host), serde_json::json!({"login_items": []}));
+}
+
+#[test]
+fn a_login_item_has_no_active_switch() {
+    let host = fixture("login-items");
+    let err = Inventory::new(&host)
+        .apply("login-item:Plaud", Switch::Active, false)
+        .unwrap_err();
+    assert!(matches!(err, ApplyError::Unsupported(_)));
+    assert!(!commands(&host).iter().any(|c| c.contains("delete")));
 }
