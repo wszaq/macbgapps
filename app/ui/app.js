@@ -70,7 +70,8 @@ function render() {
 function row(item) {
   const r = el("div", "row");
   const info = el("div", "info");
-  const name = el("div", "name", item.name);
+  const name = el("div", "name");
+  name.append(el("span", "label", item.name));
   name.title = item.id;
   if (item.last_exit != null && item.last_exit !== 0) {
     name.append(el("span", "bad", `exit ${item.last_exit}`));

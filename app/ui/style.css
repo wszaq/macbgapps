@@ -40,8 +40,9 @@ details > summary .count { color: var(--muted); font-weight: 400; }
   background: var(--row); border-bottom: 1px solid var(--line);
 }
 .info { flex: 1; min-width: 0; }
-.name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.name .bad { color: var(--bad); font-weight: 600; margin-left: 4px; }
+.name { display: flex; white-space: nowrap; }
+.name .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.name .bad { flex-shrink: 0; color: var(--bad); font-weight: 600; margin-left: 4px; }
 .small { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .switches { display: flex; gap: 8px; flex-shrink: 0; }
 .switch { display: flex; flex-direction: column; align-items: center; font-size: 9px; color: var(--muted); }
