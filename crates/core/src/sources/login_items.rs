@@ -78,16 +78,21 @@ impl BgSource for LoginItems {
         _switch: Switch,
         on: bool,
     ) -> Result<(), ApplyError> {
+        if item.autostart == Some(on) {
+            return Ok(());
+        }
         let system_events = "tell application \"System Events\" to";
+        let before = saved(host)
+            .into_iter()
+            .find(|(n, _)| *n == item.name)
+            .map(|(_, p)| p);
         let script = if on {
-            let path = saved(host)
-                .into_iter()
-                .find(|(n, _)| *n == item.name)
-                .map(|(_, p)| p)
+            let path = before
+                .as_deref()
                 .ok_or_else(|| ApplyError::Failed(format!("no saved path for {}", item.name)))?;
             format!(
                 "{system_events} make login item at end with properties {{path:\"{}\", hidden:false}}",
-                escape(&path)
+                escape(path)
             )
         } else {
             save(host, &item.name, Some(&item.detail));
@@ -99,7 +104,8 @@ impl BgSource for LoginItems {
         let out = host.run("osascript", &["-e", &script], None);
         if out.status != 0 {
             if !on {
-                save(host, &item.name, None);
+                // Put back what was saved before this call, or nothing.
+                save(host, &item.name, before.as_deref());
             }
             return Err(ApplyError::Failed(out.stderr.trim().to_string()));
         }

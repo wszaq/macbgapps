@@ -789,3 +789,36 @@ fn a_login_item_has_no_active_switch() {
     assert!(matches!(err, ApplyError::Unsupported(_)));
     assert!(!commands(&host).iter().any(|c| c.contains("delete")));
 }
+
+#[test]
+fn login_item_autostart_off_on_an_item_that_is_already_off_keeps_its_saved_entry() {
+    let host = fixture("login-items");
+    let now = Inventory::new(&host)
+        .apply("login-item:Old App", Switch::Autostart, false)
+        .unwrap();
+    assert_eq!(now.autostart, Some(false));
+    assert!(
+        !commands(&host).iter().any(|c| c.contains("login item \"")),
+        "{:?}",
+        commands(&host)
+    );
+    assert_eq!(
+        state_json(&host),
+        serde_json::json!({"login_items": [
+            {"name": "Old App", "path": "/Applications/Old App.app"}]})
+    );
+}
+
+#[test]
+fn a_failed_login_item_delete_keeps_a_saved_entry_that_was_there_before() {
+    // `login-items-fail-saved` has Nod in the live list and an older Nod in state.json.
+    let host = fixture("login-items-fail-saved");
+    Inventory::new(&host)
+        .apply("login-item:Nod", Switch::Autostart, false)
+        .unwrap_err();
+    assert_eq!(
+        state_json(&host),
+        serde_json::json!({"login_items": [
+            {"name": "Nod", "path": "/Applications/Old Nod.app"}]})
+    );
+}
