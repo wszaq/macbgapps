@@ -45,6 +45,8 @@ Ids: `<source>:<name>`, for example `launch-agent:com.example.job`, `container:r
 | login-item | read-only | delete / re-create the login item |
 | system-agent, system-daemon | read-only (needs admin) | read-only |
 
+A system agent shows `active`, `pid` and `last_exit` from `launchctl list`, because it loads in your gui domain. A system daemon has these as null: it lives in the system domain, and to read that needs admin rights.
+
 `list --json` prints `{"items":[...],"warnings":[...]}`. A source that fails to list gives a warning, not an error. An item has `id`, `source`, `name`, `detail`, `active`, `autostart` (true, false or null), `schedule`, `last_exit`, `pid`, `read_only` and `switches`.
 
 Exit codes of `set`: 0 ok, 1 the action failed (the command error is printed), 2 usage error, unknown id, or an item or switch that cannot be changed, 3 declined at the prompt. `list` exits 0, or 2 on a usage error.

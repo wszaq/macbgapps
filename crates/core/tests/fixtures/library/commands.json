@@ -1,1 +1,10 @@
-{"uid":501,"commands":{}}
+{
+  "uid": 501,
+  "commands": {
+    "launchctl list": {
+      "status": 0,
+      "stdout": "PID\tStatus\tLabel\n-\t0\tcom.apple.SafariHistoryServiceAgent\n412\t0\tcom.vendor.updater\n",
+      "stderr": ""
+    }
+  }
+}

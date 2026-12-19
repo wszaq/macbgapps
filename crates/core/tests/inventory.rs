@@ -650,13 +650,23 @@ fn lists_library_agents_and_daemons_as_read_only() {
     assert_eq!(agent.schedule.as_deref(), Some("every 1h"));
     assert_eq!(agent.read_only.as_deref(), Some("needs admin"));
     assert_eq!(agent.switches, vec![]);
+    // /Library agents load in the gui domain, so `launchctl list` has them.
+    assert_eq!(
+        (agent.active, agent.pid, agent.last_exit),
+        (Some(true), Some(412), Some(0))
+    );
 
     let items = Inventory::new(&host).list(Some(Source::SystemDaemon)).items;
     let daemon = item(&items, "system-daemon:com.vendor.helper");
     assert_eq!(daemon.source, Source::SystemDaemon);
     assert_eq!(daemon.schedule.as_deref(), Some("at load"));
     assert_eq!(daemon.read_only.as_deref(), Some("needs admin"));
-    assert_eq!(host.calls(), vec![], "listing /Library runs no command");
+    // Daemons live in the system domain: no state for them.
+    assert_eq!(
+        (daemon.active, daemon.pid, daemon.last_exit),
+        (None, None, None)
+    );
+    assert_eq!(commands(&host), ["launchctl list", "launchctl list"]);
 }
 
 #[test]
@@ -669,7 +679,7 @@ fn a_read_only_item_refuses_set_and_runs_no_command() {
         err,
         ApplyError::Unsupported("system-daemon:com.vendor.helper is read-only: needs admin".into())
     );
-    assert_eq!(host.calls(), vec![]);
+    assert_eq!(commands(&host), ["launchctl list"], "only the lookup runs");
     assert!(log_lines(&host).is_empty());
 }
 

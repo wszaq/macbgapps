@@ -348,5 +348,5 @@ fn set_on_a_read_only_item_exits_2_without_a_prompt_or_command() {
         .code(2)
         .stderr(contains("is read-only: needs admin"))
         .stdout(predicates::str::contains("[y/N]").not());
-    assert!(ran.is_empty(), "{ran:?}");
+    assert_eq!(ran, ["launchctl list"], "only the lookup runs");
 }
