@@ -822,3 +822,28 @@ fn a_failed_login_item_delete_keeps_a_saved_entry_that_was_there_before() {
             {"name": "Nod", "path": "/Applications/Old Nod.app"}]})
     );
 }
+
+#[test]
+fn login_item_autostart_off_stops_before_the_delete_when_state_json_cannot_be_saved() {
+    let host = fixture("login-items");
+    // A folder in the place of state.json makes the save fail.
+    let state = host
+        .home()
+        .join("Library/Application Support/macbgapps/state.json");
+    std::fs::remove_file(&state).unwrap();
+    std::fs::create_dir(&state).unwrap();
+    let err = Inventory::new(&host)
+        .apply("login-item:Nod", Switch::Autostart, false)
+        .unwrap_err();
+    assert!(
+        matches!(&err, ApplyError::Failed(t) if t.contains("state.json")),
+        "{err:?}"
+    );
+    assert!(
+        !commands(&host)
+            .iter()
+            .any(|c| c.contains("delete login item")),
+        "{:?}",
+        commands(&host)
+    );
+}

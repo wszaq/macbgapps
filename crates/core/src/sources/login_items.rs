@@ -95,7 +95,8 @@ impl BgSource for LoginItems {
                 escape(path)
             )
         } else {
-            save(host, &item.name, Some(&item.detail));
+            save(host, &item.name, Some(&item.detail))
+                .map_err(|e| ApplyError::Failed(format!("saving state.json failed: {e}")))?;
             format!(
                 "{system_events} delete login item \"{}\"",
                 escape(&item.name)
@@ -105,12 +106,14 @@ impl BgSource for LoginItems {
         if out.status != 0 {
             if !on {
                 // Put back what was saved before this call, or nothing.
-                save(host, &item.name, before.as_deref());
+                // The delete error is the one to report.
+                let _ = save(host, &item.name, before.as_deref());
             }
             return Err(ApplyError::Failed(out.stderr.trim().to_string()));
         }
         if on {
-            save(host, &item.name, None);
+            // The item is back. A saved entry that stays is harmless: the live item wins in `list`.
+            let _ = save(host, &item.name, None);
         }
         Ok(())
     }
@@ -149,7 +152,7 @@ fn saved(host: &dyn Host) -> Vec<(String, String)> {
 
 /// Saves the path of a removed item (`Some`), or forgets the item (`None`).
 /// Other keys in `state.json` stay as they are.
-fn save(host: &dyn Host, name: &str, path: Option<&str>) {
+fn save(host: &dyn Host, name: &str, path: Option<&str>) -> std::io::Result<()> {
     let mut all = state(host);
     let mut list: Vec<Value> = all["login_items"].as_array().cloned().unwrap_or_default();
     list.retain(|e| e["name"] != name);
@@ -157,11 +160,11 @@ fn save(host: &dyn Host, name: &str, path: Option<&str>) {
         list.push(json!({"name": name, "path": path}));
     }
     all["login_items"] = Value::Array(list);
-    let _ = std::fs::create_dir_all(appdata::dir(host));
-    let _ = std::fs::write(
+    std::fs::create_dir_all(appdata::dir(host))?;
+    std::fs::write(
         state_path(host),
         serde_json::to_string_pretty(&all).unwrap(),
-    );
+    )
 }
 
 /// One `ps` call. Gives app path -> pid of the process in `<app>/Contents/MacOS/`.
