@@ -12,6 +12,8 @@ Examples:
   macbgapps list                         table of all background items
   macbgapps list --json                  {\"items\":[...],\"warnings\":[...]} for agents
   macbgapps list --source launch-agent   only user LaunchAgents
+  macbgapps list --source login-item     only Login Items (system-agent and
+                                         system-daemon are read-only)
   macbgapps set launch-agent:com.example.job active off
                                          ask y/n, then unload the job now
   macbgapps set launch-agent:com.example.job autostart off --yes

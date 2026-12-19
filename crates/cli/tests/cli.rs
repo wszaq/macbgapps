@@ -305,3 +305,48 @@ fn set_cron_autostart_is_refused_because_cron_has_no_such_switch() {
         .code(2)
         .stderr(contains("no Autostart switch"));
 }
+
+#[test]
+fn list_json_source_login_item_prints_login_items_from_osascript() {
+    let v = json_of(macbgapps("login-items").args(["list", "--json", "--source", "login-item"]));
+    assert_eq!(v["warnings"], json!([]));
+    assert_eq!(v["items"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        v["items"][0],
+        json!({
+            "id": "login-item:Plaud",
+            "source": "login-item",
+            "name": "Plaud",
+            "detail": "/Applications/Plaud.app",
+            "active": true,
+            "autostart": true,
+            "schedule": null,
+            "last_exit": null,
+            "pid": 991,
+            "read_only": null,
+            "switches": ["autostart"]
+        })
+    );
+}
+
+#[test]
+fn list_json_source_system_daemon_shows_the_read_only_reason() {
+    let v = json_of(macbgapps("library").args(["list", "--json", "--source", "system-daemon"]));
+    assert_eq!(v["items"].as_array().unwrap().len(), 1);
+    assert_eq!(v["items"][0]["read_only"], "needs admin");
+    assert_eq!(v["items"][0]["switches"], json!([]));
+}
+
+#[test]
+fn set_on_a_read_only_item_exits_2_without_a_prompt_or_command() {
+    let (assert, ran) = run_set(
+        "library",
+        &["system-daemon:com.vendor.helper", "active", "off"],
+        "y\n",
+    );
+    assert
+        .code(2)
+        .stderr(contains("is read-only: needs admin"))
+        .stdout(predicates::str::contains("[y/N]").not());
+    assert!(ran.is_empty(), "{ran:?}");
+}

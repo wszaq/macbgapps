@@ -22,6 +22,10 @@ pub trait Host {
     fn run(&self, program: &str, args: &[&str], stdin: Option<&str>) -> CmdOutput;
     fn home(&self) -> PathBuf;
     fn uid(&self) -> u32;
+    /// The root of the system files: `/` on a real Mac. `/Library` is under it.
+    fn system_root(&self) -> PathBuf {
+        PathBuf::from("/")
+    }
 }
 
 /// The real Mac.
@@ -99,11 +103,13 @@ struct Fixture {
 }
 
 /// A test Host. It reads `<dir>/commands.json` (keys are `program arg1 arg2`;
-/// `$HOME` in a key stands for the temp HOME) and copies `<dir>/home` into a fresh temp HOME. It records each call in order.
+/// `$HOME` in a key stands for the temp HOME) and copies `<dir>/home` into a fresh temp HOME
+/// and `<dir>/root` into a fresh system root (for `/Library`). It records each call in order.
 /// A command with no recording gives status 127.
 pub struct FixtureHost {
     fixture: Fixture,
     home: tempfile::TempDir,
+    root: tempfile::TempDir,
     calls: Mutex<Vec<Call>>,
     calls_log: Option<PathBuf>,
 }
@@ -124,9 +130,15 @@ impl FixtureHost {
         if src.is_dir() {
             copy_dir(&src, home.path())?;
         }
+        let root = tempfile::tempdir()?;
+        let src = dir.join("root");
+        if src.is_dir() {
+            copy_dir(&src, root.path())?;
+        }
         Ok(FixtureHost {
             fixture,
             home,
+            root,
             calls: Mutex::new(Vec::new()),
             calls_log: None,
         })
@@ -184,6 +196,10 @@ impl Host for FixtureHost {
 
     fn uid(&self) -> u32 {
         self.fixture.uid
+    }
+
+    fn system_root(&self) -> PathBuf {
+        self.root.path().to_path_buf()
     }
 }
 

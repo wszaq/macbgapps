@@ -1,0 +1,14 @@
+{
+  "uid": 501,
+  "commands": {
+    "osascript -e tell application \"System Events\" -e set out to \"\" -e repeat with i in login items -e set out to out & name of i & tab & path of i & linefeed -e end repeat -e return out -e end tell": {
+      "status": 1,
+      "stderr": "execution error: Not authorized to send Apple events to System Events. (-1743)"
+    },
+    "ps -axo pid=,comm=": {
+      "status": 0,
+      "stdout": " 991 /Applications/Plaud.app/Contents/MacOS/Plaud\n 992 /Applications/Plaud.app/Contents/Frameworks/Helper\n1200 /Applications/Grok Bot.app/Contents/MacOS/Grok Bot\n  55 /usr/sbin/cron\n",
+      "stderr": ""
+    }
+  }
+}
