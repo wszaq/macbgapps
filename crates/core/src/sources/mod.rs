@@ -7,7 +7,7 @@ mod launch_agents;
 mod library;
 mod login_items;
 
-use crate::{ApplyError, Host, Item, Source, Switch};
+use crate::{ApplyError, CmdOutput, Host, Item, Source, Switch};
 
 pub(crate) trait BgSource {
     /// A short name for warnings, e.g. "launch-agents".
@@ -38,6 +38,14 @@ impl From<String> for ListError {
             items: vec![],
             message,
         }
+    }
+}
+
+/// The error text of a failed command: its stderr, or else `<cmd> failed with status N`.
+pub(crate) fn error_text(cmd: &str, out: &CmdOutput) -> String {
+    match out.stderr.trim() {
+        "" => format!("{cmd} failed with status {}", out.status),
+        text => text.to_string(),
     }
 }
 

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 
-use super::{BgSource, ListError};
+use super::{error_text, BgSource, ListError};
 use crate::{appdata, ApplyError, Host, Item, Source, Switch};
 
 const OFF: &str = "#macbgapps-off# ";
@@ -51,13 +51,6 @@ impl BgSource for Cron {
             return Err(ApplyError::Failed(error_text("crontab -", &out)));
         }
         Ok(())
-    }
-}
-
-fn error_text(what: &str, out: &crate::CmdOutput) -> String {
-    match out.stderr.trim() {
-        "" => format!("{what} failed with status {}", out.status),
-        text => text.to_string(),
     }
 }
 

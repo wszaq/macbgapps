@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use plist::{Dictionary, Value};
 
-use super::{BgSource, ListError};
+use super::{error_text, BgSource, ListError};
 use crate::{ApplyError, Host, Item, Source, Switch};
 
 pub(crate) struct LaunchAgents;
@@ -43,33 +43,31 @@ impl BgSource for LaunchAgents {
     ) -> Result<(), ApplyError> {
         let domain = format!("gui/{}", host.uid());
         let target = format!("{domain}/{}", item.name);
-        let out = match (switch, on) {
-            (Switch::Active, false) => host.run("launchctl", &["bootout", &target], None),
+        let (verb, out) = match (switch, on) {
+            (Switch::Active, false) => (
+                "bootout",
+                host.run("launchctl", &["bootout", &target], None),
+            ),
             (Switch::Active, true) => {
                 let dir = host.home().join("Library/LaunchAgents");
                 let path = find_plist(&dir, &item.name).ok_or_else(|| {
                     ApplyError::Failed(format!("no plist for {} in {}", item.name, dir.display()))
                 })?;
-                host.run(
-                    "launchctl",
-                    &["bootstrap", &domain, &path.to_string_lossy()],
-                    None,
-                )
+                let args = ["bootstrap", &domain, &path.to_string_lossy()];
+                ("bootstrap", host.run("launchctl", &args, None))
             }
             (Switch::Autostart, on) => {
                 let verb = if on { "enable" } else { "disable" };
-                host.run("launchctl", &[verb, &target], None)
+                (verb, host.run("launchctl", &[verb, &target], None))
             }
         };
         if out.status == 0 {
             return Ok(());
         }
-        let text = out.stderr.trim();
-        Err(ApplyError::Failed(if text.is_empty() {
-            format!("launchctl exited with status {}", out.status)
-        } else {
-            text.to_string()
-        }))
+        Err(ApplyError::Failed(error_text(
+            &format!("launchctl {verb}"),
+            &out,
+        )))
     }
 }
 

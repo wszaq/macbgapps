@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-use super::{BgSource, ListError};
+use super::{error_text, BgSource, ListError};
 use crate::{appdata, ApplyError, CmdOutput, Host, Item, Source, Switch};
 
 pub(crate) struct Docker;
@@ -74,12 +74,8 @@ impl BgSource for Docker {
         if out.status == 0 {
             return Ok(());
         }
-        let text = out.stderr.trim();
-        Err(ApplyError::Failed(if text.is_empty() {
-            format!("{program} {} exited with status {}", args[0], out.status)
-        } else {
-            text.to_string()
-        }))
+        let cmd = format!("{program} {}", args[0]);
+        Err(ApplyError::Failed(error_text(&cmd, &out)))
     }
 }
 

@@ -268,7 +268,7 @@ fn a_failed_command_without_stderr_reports_its_exit_status() {
         .unwrap_err();
     assert_eq!(
         err,
-        ApplyError::Failed("launchctl exited with status 1".into())
+        ApplyError::Failed("launchctl disable failed with status 1".into())
     );
 }
 
