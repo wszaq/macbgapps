@@ -338,7 +338,7 @@ fn list_json_source_system_daemon_shows_the_read_only_reason() {
 }
 
 #[test]
-fn set_on_a_read_only_item_exits_2_without_a_prompt_or_command() {
+fn set_on_a_read_only_item_exits_2_without_a_prompt_or_change_command() {
     let (assert, ran) = run_set(
         "library",
         &["system-daemon:com.vendor.helper", "active", "off"],

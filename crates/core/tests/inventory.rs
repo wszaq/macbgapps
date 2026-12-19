@@ -672,7 +672,7 @@ fn lists_library_agents_and_daemons_as_read_only() {
 }
 
 #[test]
-fn a_read_only_item_refuses_set_and_runs_no_command() {
+fn a_read_only_item_refuses_set_and_runs_no_change_command() {
     let host = fixture("library");
     let err = Inventory::new(&host)
         .apply("system-daemon:com.vendor.helper", Switch::Active, false)
@@ -904,5 +904,20 @@ fn a_quote_and_a_backslash_in_a_login_item_name_are_escaped_for_applescript() {
         ),
         "{:?}",
         commands(&host)
+    );
+}
+
+#[test]
+fn a_failed_launchctl_list_keeps_the_library_items_and_gives_a_warning() {
+    let host = fixture("library-launchctl-fails");
+    let listing = Inventory::new(&host).list(Some(Source::SystemAgent));
+    let agent = item(&listing.items, "system-agent:com.vendor.updater");
+    assert_eq!(agent.active, None);
+    assert_eq!(
+        listing.warnings,
+        vec![Warning {
+            source: "library".into(),
+            message: "launchctl list failed: Input/output error".into()
+        }]
     );
 }
