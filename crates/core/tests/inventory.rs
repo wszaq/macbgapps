@@ -223,11 +223,13 @@ fn a_successful_action_appends_one_json_line_to_the_action_log() {
         .unwrap();
     let lines = log_lines(&host);
     assert_eq!(lines.len(), 1);
+    // UTC as YYYY-MM-DDTHH:MM:SSZ.
     let time = lines[0]["time"].as_str().unwrap();
-    assert!(
-        time.starts_with("20") && time.ends_with('Z') && time.len() == 20,
-        "{time}"
-    );
+    let shape: String = time
+        .chars()
+        .map(|c| if c.is_ascii_digit() { 'd' } else { c })
+        .collect();
+    assert_eq!(shape, "dddd-dd-ddTdd:dd:ddZ", "{time}");
     let without_time = |mut v: serde_json::Value| {
         v.as_object_mut().unwrap().remove("time");
         v
@@ -886,5 +888,21 @@ fn identical_cron_lines_get_different_ids_and_apply_changes_the_right_one() {
     assert_eq!(
         (now.id.as_str(), now.active),
         (ids[1].as_str(), Some(false))
+    );
+}
+
+#[test]
+fn a_quote_and_a_backslash_in_a_login_item_name_are_escaped_for_applescript() {
+    let host = fixture("login-items-escape");
+    Inventory::new(&host)
+        .apply(r#"login-item:My "App" \ x"#, Switch::Autostart, false)
+        .unwrap();
+    assert!(
+        commands(&host).contains(
+            &r#"osascript -e tell application "System Events" to delete login item "My \"App\" \\ x""#
+                .to_string()
+        ),
+        "{:?}",
+        commands(&host)
     );
 }

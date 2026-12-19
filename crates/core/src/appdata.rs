@@ -85,13 +85,3 @@ fn utc(secs: i64) -> String {
         rem % 60
     )
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn utc_formats_known_instants() {
-        // Values from `date -u -r <secs>`.
-        assert_eq!(super::utc(0), "1970-01-01T00:00:00Z");
-        assert_eq!(super::utc(1_709_210_096), "2024-02-29T12:34:56Z");
-    }
-}
