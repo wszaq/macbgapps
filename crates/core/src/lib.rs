@@ -90,7 +90,7 @@ pub struct Listing {
 pub enum ApplyError {
     /// No item has this id.
     UnknownId(String),
-    /// The item or switch cannot be changed (read-only, or not built yet).
+    /// The item is read-only, or it has no such switch.
     Unsupported(String),
     /// The command ran and failed. Holds its error text.
     Failed(String),
@@ -170,18 +170,15 @@ impl<'h> Inventory<'h> {
         let item = self.lookup(id, switch)?;
         let module = sources::all()
             .into_iter()
-            .find(|m| m.kinds().contains(&item.source));
-        let module =
-            module.ok_or_else(|| ApplyError::Unsupported(format!("{id} cannot be changed")))?;
+            .find(|m| m.kinds().contains(&item.source))
+            .expect("each Source is a kind of one module in sources::all()");
         let old = match switch {
             Switch::Active => item.active,
             Switch::Autostart => item.autostart,
         };
         let result = module.apply(self.host, &item, switch, on);
-        if !matches!(result, Err(ApplyError::Unsupported(_))) {
-            let error = result.as_ref().err().map(ToString::to_string);
-            appdata::log_action(self.host, id, switch, old, on, error.as_deref());
-        }
+        let error = result.as_ref().err().map(ToString::to_string);
+        appdata::log_action(self.host, id, switch, old, on, error.as_deref());
         result?;
         self.list(Some(item.source))
             .items

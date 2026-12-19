@@ -19,16 +19,11 @@ pub(crate) trait BgSource {
     /// that the item exists, is not read-only and has this switch.
     fn apply(
         &self,
-        _host: &dyn Host,
+        host: &dyn Host,
         item: &Item,
-        _switch: Switch,
-        _on: bool,
-    ) -> Result<(), ApplyError> {
-        Err(ApplyError::Unsupported(format!(
-            "{} cannot be changed yet",
-            item.id
-        )))
-    }
+        switch: Switch,
+        on: bool,
+    ) -> Result<(), ApplyError>;
 }
 
 /// A source that failed to list. `items` holds the part that still listed.

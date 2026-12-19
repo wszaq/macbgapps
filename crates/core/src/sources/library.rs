@@ -5,7 +5,7 @@
 
 use super::launch_agents::{launchctl_list, scan_plists};
 use super::{BgSource, ListError};
-use crate::{Host, Item, Source};
+use crate::{ApplyError, Host, Item, Source, Switch};
 
 pub(crate) struct Library;
 
@@ -46,5 +46,9 @@ impl BgSource for Library {
             Ok(_) => Ok(items),
             Err(message) => Err(ListError { items, message }),
         }
+    }
+
+    fn apply(&self, _: &dyn Host, _: &Item, _: Switch, _: bool) -> Result<(), ApplyError> {
+        unreachable!("lookup refuses read-only items")
     }
 }

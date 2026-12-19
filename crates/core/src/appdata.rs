@@ -1,5 +1,4 @@
-//! The app data folder and the action log in it. Tickets that need more files
-//! there (`backups/`, `state.json`) join their names to `dir()`.
+//! The app data folder: `actions.log` (the action log), `backups/` and `state.json`.
 
 use std::io::Write;
 use std::path::PathBuf;
