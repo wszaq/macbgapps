@@ -22,7 +22,7 @@ pub(crate) fn log_action(
     error: Option<&str>,
 ) {
     let line = serde_json::json!({
-        "time": utc(now_secs()),
+        "time": timestamp(),
         "id": id,
         "switch": switch,
         "old": old,
@@ -50,7 +50,7 @@ fn append_line(host: &dyn Host, line: serde_json::Value) {
 pub(crate) fn log_note(host: &dyn Host, id: &str, note: &str) {
     append_line(
         host,
-        serde_json::json!({"time": utc(now_secs()), "id": id, "note": note}),
+        serde_json::json!({"time": timestamp(), "id": id, "note": note}),
     );
 }
 
