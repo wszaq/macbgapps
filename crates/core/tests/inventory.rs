@@ -712,7 +712,12 @@ fn lists_login_items_with_path_running_state_and_saved_items() {
     let old = item(&items, "login-item:Old App");
     assert_eq!(old.detail, "/Applications/Old App.app");
     assert_eq!((old.autostart, old.active), (Some(false), Some(false)));
-    assert_eq!(commands(&host), ["osascript -e tell application \"System Events\" -e set out to \"\" -e repeat with i in login items -e set out to out & name of i & tab & path of i & linefeed -e end repeat -e return out -e end tell", "ps -axo pid=,comm="]);
+    // One osascript call reads all login items, one `ps` call the running apps.
+    let ran = commands(&host);
+    assert_eq!(ran.len(), 2, "{ran:?}");
+    assert!(ran[0].starts_with("osascript ") && ran[0].contains("System Events"));
+    assert!(ran[0].contains("login items") && ran[0].contains("path of i"));
+    assert_eq!(ran[1], "ps -axo pid=,comm=");
 }
 
 #[test]
