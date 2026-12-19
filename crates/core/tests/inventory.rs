@@ -747,7 +747,7 @@ fn login_item_autostart_off_saves_the_path_then_deletes_the_item() {
         state_json(&host),
         serde_json::json!({"login_items": [
             {"name": "Old App", "path": "/Applications/Old App.app"},
-            {"name": "Nod", "path": "/Applications/Nod.app"}]})
+            {"name": "Nod", "path": "/Applications/Nod.app", "hidden": true}]})
     );
     assert_eq!(
         (now.autostart, now.detail.as_str()),
@@ -762,7 +762,7 @@ fn login_item_autostart_on_makes_it_from_the_saved_path_and_clears_the_state() {
     let now = Inventory::new(&host)
         .apply("login-item:Nod", Switch::Autostart, true)
         .unwrap();
-    assert!(commands(&host).contains(&"osascript -e tell application \"System Events\" to make login item at end with properties {path:\"/Applications/Nod.app\", hidden:false}".to_string()));
+    assert!(commands(&host).contains(&"osascript -e tell application \"System Events\" to make login item at end with properties {path:\"/Applications/Nod.app\", hidden:true}".to_string()));
     assert_eq!(state_json(&host), serde_json::json!({"login_items": []}));
     assert_eq!(now.autostart, Some(true));
 }
@@ -819,7 +819,7 @@ fn a_failed_login_item_delete_keeps_a_saved_entry_that_was_there_before() {
     assert_eq!(
         state_json(&host),
         serde_json::json!({"login_items": [
-            {"name": "Nod", "path": "/Applications/Old Nod.app"}]})
+            {"name": "Nod", "path": "/Applications/Old Nod.app", "hidden": false}]})
     );
 }
 

@@ -1,11 +1,6 @@
 {
   "uid": 501,
   "commands": {
-    "osascript -e tell application \"System Events\" -e set out to \"\" -e repeat with i in login items -e set out to out & name of i & tab & path of i & linefeed -e end repeat -e return out -e end tell": {
-      "status": 0,
-      "stdout": "Plaud\t/Applications/Plaud.app\nGrok, Bot\t/Applications/Grok Bot.app\nNod\t/Applications/Nod.app\n",
-      "stderr": ""
-    },
     "ps -axo pid=,comm=": {
       "status": 0,
       "stdout": " 991 /Applications/Plaud.app/Contents/MacOS/Plaud\n 992 /Applications/Plaud.app/Contents/Frameworks/Helper\n1200 /Applications/Grok Bot.app/Contents/MacOS/Grok Bot\n  55 /usr/sbin/cron\n",
@@ -14,6 +9,11 @@
     "osascript -e tell application \"System Events\" to delete login item \"Nod\"": {
       "status": 1,
       "stderr": "System Events got an error: Can't get login item \"Nod\". (-1728)"
+    },
+    "osascript -e tell application \"System Events\" -e set out to \"\" -e repeat with i in login items -e set out to out & name of i & tab & path of i & tab & hidden of i & linefeed -e end repeat -e return out -e end tell": {
+      "status": 0,
+      "stdout": "Plaud\t/Applications/Plaud.app\tfalse\nGrok, Bot\t/Applications/Grok Bot.app\tfalse\nNod\t/Applications/Nod.app\tfalse\n",
+      "stderr": ""
     }
   }
 }

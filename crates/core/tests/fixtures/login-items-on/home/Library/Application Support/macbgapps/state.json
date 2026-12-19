@@ -2,7 +2,8 @@
   "login_items": [
     {
       "name": "Nod",
-      "path": "/Applications/Nod.app"
+      "path": "/Applications/Nod.app",
+      "hidden": true
     }
   ]
 }

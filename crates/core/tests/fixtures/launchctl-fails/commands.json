@@ -11,7 +11,13 @@
       "stdout": "",
       "stderr": "crontab: no crontab for aurora\n"
     },
-    "osascript -e tell application \"System Events\" -e set out to \"\" -e repeat with i in login items -e set out to out & name of i & tab & path of i & linefeed -e end repeat -e return out -e end tell": { "status": 0, "stdout": "" },
-    "ps -axo pid=,comm=": { "status": 0, "stdout": "" }
+    "ps -axo pid=,comm=": {
+      "status": 0,
+      "stdout": ""
+    },
+    "osascript -e tell application \"System Events\" -e set out to \"\" -e repeat with i in login items -e set out to out & name of i & tab & path of i & tab & hidden of i & linefeed -e end repeat -e return out -e end tell": {
+      "status": 0,
+      "stdout": ""
+    }
   }
 }
