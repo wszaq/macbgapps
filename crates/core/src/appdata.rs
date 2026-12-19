@@ -55,6 +55,11 @@ pub(crate) fn log_note(host: &dyn Host, id: &str, note: &str) {
     );
 }
 
+/// The current time as `YYYY-MM-DDTHH:MM:SSZ`.
+pub(crate) fn timestamp() -> String {
+    utc(now_secs())
+}
+
 fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

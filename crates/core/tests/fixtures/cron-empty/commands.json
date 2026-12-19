@@ -1,0 +1,10 @@
+{
+  "uid": 501,
+  "commands": {
+    "crontab -l": {
+      "status": 1,
+      "stdout": "",
+      "stderr": "crontab: no crontab for aurora\n"
+    }
+  }
+}
