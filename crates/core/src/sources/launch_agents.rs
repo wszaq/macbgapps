@@ -114,16 +114,8 @@ pub(crate) fn launchctl_list(
 /// files that do not end in `.plist`. A plist that does not parse still
 /// gives an item, named after its file.
 pub(crate) fn scan_plists(dir: &Path, source: Source) -> Vec<Item> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return vec![];
-    };
     let mut items = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let file = entry.file_name().to_string_lossy().into_owned();
-        if !path.is_file() || !file.ends_with(".plist") || file.contains(".bak-") {
-            continue;
-        }
+    for (path, file) in job_plists(dir) {
         let dict = Value::from_file(&path)
             .ok()
             .and_then(Value::into_dictionary)
@@ -155,23 +147,30 @@ fn label_of(dict: &Dictionary, file: &str) -> String {
         .unwrap_or_else(|| file.trim_end_matches(".plist").to_string())
 }
 
+/// The job plist files in `dir` as `(path, file name)`: files that end in
+/// `.plist` and are not `.bak-*` copies.
+fn job_plists(dir: &Path) -> Vec<(PathBuf, String)> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return vec![];
+    };
+    entries
+        .flatten()
+        .map(|e| (e.path(), e.file_name().to_string_lossy().into_owned()))
+        .filter(|(path, file)| {
+            path.is_file() && file.ends_with(".plist") && !file.contains(".bak-")
+        })
+        .collect()
+}
+
 /// The plist file of the job with this label. Its name can differ from the label.
 fn find_plist(dir: &Path, label: &str) -> Option<PathBuf> {
-    std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            let file = p.file_name().unwrap_or_default().to_string_lossy();
-            p.is_file() && file.ends_with(".plist") && !file.contains(".bak-")
-        })
-        .find(|p| {
-            let dict = Value::from_file(p)
-                .ok()
-                .and_then(Value::into_dictionary)
-                .unwrap_or_default();
-            label_of(&dict, &p.file_name().unwrap_or_default().to_string_lossy()) == label
-        })
+    job_plists(dir).into_iter().find_map(|(path, file)| {
+        let dict = Value::from_file(&path)
+            .ok()
+            .and_then(Value::into_dictionary)
+            .unwrap_or_default();
+        (label_of(&dict, &file) == label).then_some(path)
+    })
 }
 
 fn program(dict: &Dictionary) -> String {
