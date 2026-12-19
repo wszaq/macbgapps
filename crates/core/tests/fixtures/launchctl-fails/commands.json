@@ -1,0 +1,6 @@
+{
+  "uid": 501,
+  "commands": {
+    "launchctl list": { "status": 5, "stdout": "", "stderr": "Input/output error\n" }
+  }
+}

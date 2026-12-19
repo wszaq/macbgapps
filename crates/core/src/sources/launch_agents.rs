@@ -1,0 +1,202 @@
+//! User LaunchAgents: `~/Library/LaunchAgents/*.plist`.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use plist::{Dictionary, Value};
+
+use super::BgSource;
+use crate::{Host, Item, Source, Switch};
+
+pub(crate) struct LaunchAgents;
+
+impl BgSource for LaunchAgents {
+    fn name(&self) -> &'static str {
+        "launch-agents"
+    }
+
+    fn kinds(&self) -> &'static [Source] {
+        &[Source::LaunchAgent]
+    }
+
+    fn list(&self, host: &dyn Host) -> Result<Vec<Item>, String> {
+        let dir = host.home().join("Library/LaunchAgents");
+        let mut items = scan_plists(&dir, Source::LaunchAgent);
+        let loaded = launchctl_list(host)?;
+        let disabled = disabled_labels(host, &format!("gui/{}", host.uid()))?;
+        for item in &mut items {
+            let state = loaded.get(&item.name);
+            item.active = Some(state.is_some());
+            item.pid = state.and_then(|s| s.0);
+            item.last_exit = state.map(|s| s.1);
+            item.autostart = Some(!disabled.contains(&item.name));
+        }
+        Ok(items)
+    }
+}
+
+/// Parses `launchctl print-disabled <domain>`: lines like `"label" => disabled`.
+pub(crate) fn disabled_labels(host: &dyn Host, domain: &str) -> Result<HashSet<String>, String> {
+    let out = host.run("launchctl", &["print-disabled", domain], None);
+    if out.status != 0 {
+        return Err(format!(
+            "launchctl print-disabled {domain} failed: {}",
+            out.stderr.trim()
+        ));
+    }
+    Ok(out
+        .stdout
+        .lines()
+        .filter_map(|line| line.trim().strip_suffix("=> disabled"))
+        .map(|label| label.trim().trim_matches('"').to_string())
+        .collect())
+}
+
+/// Parses `launchctl list`: a header line, then `PID<TAB>Status<TAB>Label`.
+/// The PID is `-` when the job does not run. Gives label -> (pid, last exit).
+pub(crate) fn launchctl_list(
+    host: &dyn Host,
+) -> Result<HashMap<String, (Option<u32>, i32)>, String> {
+    let out = host.run("launchctl", &["list"], None);
+    if out.status != 0 {
+        return Err(format!("launchctl list failed: {}", out.stderr.trim()));
+    }
+    let mut map = HashMap::new();
+    for line in out.stdout.lines().skip(1) {
+        let mut cols = line.split('\t');
+        if let (Some(pid), Some(status), Some(label)) = (cols.next(), cols.next(), cols.next()) {
+            map.insert(
+                label.to_string(),
+                (pid.parse().ok(), status.parse().unwrap_or(0)),
+            );
+        }
+    }
+    Ok(map)
+}
+
+/// Reads every job plist in `dir`. It skips folders, `.bak-*` copies and
+/// files that do not end in `.plist`. A plist that does not parse still
+/// gives an item, named after its file.
+pub(crate) fn scan_plists(dir: &Path, source: Source) -> Vec<Item> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return vec![];
+    };
+    let mut items = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let file = entry.file_name().to_string_lossy().into_owned();
+        if !path.is_file() || !file.ends_with(".plist") || file.contains(".bak-") {
+            continue;
+        }
+        let dict = Value::from_file(&path)
+            .ok()
+            .and_then(Value::into_dictionary)
+            .unwrap_or_default();
+        let label = dict
+            .get("Label")
+            .and_then(Value::as_string)
+            .map(str::to_string)
+            .unwrap_or_else(|| file.trim_end_matches(".plist").to_string());
+        items.push(Item {
+            id: format!("{}:{label}", source.as_str()),
+            source,
+            name: label,
+            detail: program(&dict),
+            active: None,
+            autostart: None,
+            schedule: schedule(&dict),
+            last_exit: None,
+            pid: None,
+            read_only: None,
+            switches: vec![Switch::Active, Switch::Autostart],
+        });
+    }
+    items.sort_by(|a, b| a.name.cmp(&b.name));
+    items
+}
+
+fn program(dict: &Dictionary) -> String {
+    if let Some(args) = dict.get("ProgramArguments").and_then(Value::as_array) {
+        return args
+            .iter()
+            .filter_map(Value::as_string)
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    dict.get("Program")
+        .and_then(Value::as_string)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// Human text for when launchd starts the job, e.g. `daily 02:30; keep alive`.
+fn schedule(dict: &Dictionary) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(secs) = dict
+        .get("StartInterval")
+        .and_then(Value::as_unsigned_integer)
+    {
+        parts.push(match secs {
+            s if s % 3600 == 0 => format!("every {}h", s / 3600),
+            s if s % 60 == 0 => format!("every {}m", s / 60),
+            s => format!("every {s}s"),
+        });
+    }
+    let calendar: Vec<&Dictionary> = match dict.get("StartCalendarInterval") {
+        Some(Value::Dictionary(d)) => vec![d],
+        Some(Value::Array(a)) => a.iter().filter_map(Value::as_dictionary).collect(),
+        _ => vec![],
+    };
+    if !calendar.is_empty() {
+        // Show at most 3 times; a long list does not fit in the popover.
+        let mut text = calendar
+            .iter()
+            .take(3)
+            .map(|d| calendar_text(d))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if calendar.len() > 3 {
+            text += &format!(" and {} more", calendar.len() - 3);
+        }
+        parts.push(text);
+    }
+    if dict.get("RunAtLoad").and_then(Value::as_boolean) == Some(true) {
+        parts.push("at load".to_string());
+    }
+    match dict.get("KeepAlive") {
+        Some(Value::Boolean(true)) | Some(Value::Dictionary(_)) => {
+            parts.push("keep alive".to_string())
+        }
+        _ => {}
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+/// One StartCalendarInterval entry, e.g. `Mon 09:05`, `daily 02:30`, `hourly :15`.
+fn calendar_text(d: &Dictionary) -> String {
+    let get = |k: &str| d.get(k).and_then(Value::as_unsigned_integer);
+    let mut words = Vec::new();
+    if let Some(m) = get("Month") {
+        words.push(format!("month {m}"));
+    }
+    if let Some(day) = get("Day") {
+        words.push(format!("day {day}"));
+    }
+    if let Some(w) = get("Weekday") {
+        words.push(
+            ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+                .get(w as usize)
+                .unwrap_or(&"?")
+                .to_string(),
+        );
+    }
+    let dated = !words.is_empty();
+    words.push(match (get("Hour"), get("Minute")) {
+        (Some(h), Some(m)) if dated => format!("{h:02}:{m:02}"),
+        (Some(h), Some(m)) => format!("daily {h:02}:{m:02}"),
+        (Some(h), None) => format!("{h:02}:*"),
+        (None, Some(m)) => format!("hourly :{m:02}"),
+        (None, None) => "every minute".to_string(),
+    });
+    words.join(" ")
+}

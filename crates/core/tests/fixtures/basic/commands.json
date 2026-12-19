@@ -1,0 +1,15 @@
+{
+  "uid": 501,
+  "commands": {
+    "launchctl list": {
+      "status": 0,
+      "stdout": "PID\tStatus\tLabel\n-\t0\tcom.apple.SafariHistoryServiceAgent\n-\t-9\tcom.apple.progressd\n1038\t0\tcom.example.keeper\n-\t1\tcom.example.nightly\n",
+      "stderr": ""
+    },
+    "launchctl print-disabled gui/501": {
+      "status": 0,
+      "stdout": "\n\tdisabled services = {\n\t\t\"com.apple.Siri.agent\" => disabled\n\t\t\"com.example.paused\" => disabled\n\t\t\"com.example.keeper\" => enabled\n\t}\n",
+      "stderr": ""
+    }
+  }
+}
