@@ -1,6 +1,8 @@
 {
   "uid": 501,
   "commands": {
-    "launchctl list": { "status": 5, "stdout": "", "stderr": "Input/output error\n" }
+    "launchctl list": { "status": 5, "stdout": "", "stderr": "Input/output error\n" },
+    "osascript -e tell application \"System Events\" -e set out to \"\" -e repeat with i in login items -e set out to out & name of i & tab & path of i & linefeed -e end repeat -e return out -e end tell": { "status": 0, "stdout": "" },
+    "ps -axo pid=,comm=": { "status": 0, "stdout": "" }
   }
 }

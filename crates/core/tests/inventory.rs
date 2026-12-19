@@ -284,3 +284,155 @@ fn a_refused_action_runs_no_command_and_writes_no_log() {
         .unwrap_err();
     assert!(log_lines(&host).is_empty());
 }
+
+// Slice: /Library agents and daemons (read-only).
+
+#[test]
+fn lists_library_agents_and_daemons_as_read_only() {
+    let host = fixture("library");
+    let items = Inventory::new(&host).list(Some(Source::SystemAgent)).items;
+    assert_eq!(items.len(), 1);
+    let agent = item(&items, "system-agent:com.vendor.updater");
+    assert_eq!(agent.detail, "/Library/Vendor/updater --check");
+    assert_eq!(agent.schedule.as_deref(), Some("every 1h"));
+    assert_eq!(agent.read_only.as_deref(), Some("needs admin"));
+    assert_eq!(agent.switches, vec![]);
+
+    let items = Inventory::new(&host).list(Some(Source::SystemDaemon)).items;
+    let daemon = item(&items, "system-daemon:com.vendor.helper");
+    assert_eq!(daemon.source, Source::SystemDaemon);
+    assert_eq!(daemon.schedule.as_deref(), Some("at load"));
+    assert_eq!(daemon.read_only.as_deref(), Some("needs admin"));
+    assert_eq!(host.calls(), vec![], "listing /Library runs no command");
+}
+
+#[test]
+fn a_read_only_item_refuses_set_and_runs_no_command() {
+    let host = fixture("library");
+    let err = Inventory::new(&host)
+        .apply("system-daemon:com.vendor.helper", Switch::Active, false)
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ApplyError::Unsupported("system-daemon:com.vendor.helper is read-only: needs admin".into())
+    );
+    assert_eq!(host.calls(), vec![]);
+    assert!(log_lines(&host).is_empty());
+}
+
+// Slice: Login Items. The `login-items*` fixtures answer one osascript call
+// per list: "name<TAB>path" lines, and `ps` for running apps. `login-items`
+// and `login-items-on` answer osascript twice (before and after the change).
+
+fn state_json(host: &FixtureHost) -> serde_json::Value {
+    let path = host
+        .home()
+        .join("Library/Application Support/macbgapps/state.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_else(|_| "{}".into())).unwrap()
+}
+
+#[test]
+fn lists_login_items_with_path_running_state_and_saved_items() {
+    let host = fixture("login-items");
+    let items = Inventory::new(&host).list(Some(Source::LoginItem)).items;
+    let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "login-item:Plaud",
+            "login-item:Grok, Bot",
+            "login-item:Nod",
+            "login-item:Old App"
+        ]
+    );
+    let plaud = item(&items, "login-item:Plaud");
+    assert_eq!(plaud.detail, "/Applications/Plaud.app");
+    assert_eq!(
+        (plaud.active, plaud.pid, plaud.autostart),
+        (Some(true), Some(991), Some(true))
+    );
+    assert_eq!(plaud.switches, vec![Switch::Autostart]);
+    assert_eq!(plaud.read_only, None);
+    let nod = item(&items, "login-item:Nod");
+    assert_eq!((nod.active, nod.pid), (Some(false), None));
+    // A comma in the name does not split it.
+    assert_eq!(
+        item(&items, "login-item:Grok, Bot").detail,
+        "/Applications/Grok Bot.app"
+    );
+    // An item that we removed stays listed from state.json, with autostart off.
+    let old = item(&items, "login-item:Old App");
+    assert_eq!(old.detail, "/Applications/Old App.app");
+    assert_eq!((old.autostart, old.active), (Some(false), Some(false)));
+    assert_eq!(commands(&host), ["osascript -e tell application \"System Events\" -e set out to \"\" -e repeat with i in login items -e set out to out & name of i & tab & path of i & linefeed -e end repeat -e return out -e end tell", "ps -axo pid=,comm="]);
+}
+
+#[test]
+fn a_login_items_failure_becomes_a_warning() {
+    let host = fixture("login-items-denied");
+    let listing = Inventory::new(&host).list(Some(Source::LoginItem));
+    assert_eq!(listing.items, vec![]);
+    assert_eq!(listing.warnings.len(), 1);
+    assert_eq!(listing.warnings[0].source, "login-items");
+    assert!(listing.warnings[0].message.contains("-1743"));
+}
+
+#[test]
+fn login_item_autostart_off_saves_the_path_then_deletes_the_item() {
+    let host = fixture("login-items");
+    let now = Inventory::new(&host)
+        .apply("login-item:Nod", Switch::Autostart, false)
+        .unwrap();
+    assert_eq!(
+        commands(&host)
+            .iter()
+            .filter(|c| c.contains("delete login item"))
+            .collect::<Vec<_>>(),
+        ["osascript -e tell application \"System Events\" to delete login item \"Nod\""]
+    );
+    assert_eq!(
+        state_json(&host),
+        serde_json::json!({"login_items": [
+            {"name": "Old App", "path": "/Applications/Old App.app"},
+            {"name": "Nod", "path": "/Applications/Nod.app"}]})
+    );
+    assert_eq!(
+        (now.autostart, now.detail.as_str()),
+        (Some(false), "/Applications/Nod.app")
+    );
+    assert_eq!(log_lines(&host)[0]["id"], "login-item:Nod");
+}
+
+#[test]
+fn login_item_autostart_on_makes_it_from_the_saved_path_and_clears_the_state() {
+    let host = fixture("login-items-on");
+    let now = Inventory::new(&host)
+        .apply("login-item:Nod", Switch::Autostart, true)
+        .unwrap();
+    assert!(commands(&host).contains(&"osascript -e tell application \"System Events\" to make login item at end with properties {path:\"/Applications/Nod.app\", hidden:false}".to_string()));
+    assert_eq!(state_json(&host), serde_json::json!({"login_items": []}));
+    assert_eq!(now.autostart, Some(true));
+}
+
+#[test]
+fn a_failed_login_item_delete_keeps_the_item_and_leaves_no_saved_copy() {
+    let host = fixture("login-items-fail");
+    let err = Inventory::new(&host)
+        .apply("login-item:Nod", Switch::Autostart, false)
+        .unwrap_err();
+    assert!(
+        matches!(&err, ApplyError::Failed(t) if t.contains("-1728")),
+        "{err:?}"
+    );
+    assert_eq!(state_json(&host), serde_json::json!({"login_items": []}));
+}
+
+#[test]
+fn a_login_item_has_no_active_switch() {
+    let host = fixture("login-items");
+    let err = Inventory::new(&host)
+        .apply("login-item:Plaud", Switch::Active, false)
+        .unwrap_err();
+    assert!(matches!(err, ApplyError::Unsupported(_)));
+    assert!(!commands(&host).iter().any(|c| c.contains("delete")));
+}
