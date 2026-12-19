@@ -104,6 +104,7 @@ cargo test --workspace                                 # core and CLI tests on f
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 scripts/smoke.sh                                       # live test, needs a GUI login session
+scripts/readme-screenshot.sh                           # re-render docs/screenshot.png from demo data
 ```
 
 `scripts/smoke.sh` creates a throwaway LaunchAgent `com.macbgapps.test.sleeper` (`/bin/sleep 3600`), switches it with the CLI, and checks `launchctl` after each step. It refuses any label that does not start with `com.macbgapps.test.` and always removes the agent at the end.
