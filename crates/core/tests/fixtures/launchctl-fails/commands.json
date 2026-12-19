@@ -1,6 +1,15 @@
 {
   "uid": 501,
   "commands": {
-    "launchctl list": { "status": 5, "stdout": "", "stderr": "Input/output error\n" }
+    "launchctl list": {
+      "status": 5,
+      "stdout": "",
+      "stderr": "Input/output error\n"
+    },
+    "crontab -l": {
+      "status": 1,
+      "stdout": "",
+      "stderr": "crontab: no crontab for aurora\n"
+    }
   }
 }

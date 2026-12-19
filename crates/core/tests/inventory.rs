@@ -137,10 +137,6 @@ fn a_failing_source_becomes_a_warning_and_list_still_returns() {
 #[test]
 fn list_of_one_source_runs_only_that_source() {
     let host = fixture("basic");
-    let listing = Inventory::new(&host).list(Some(Source::Cron));
-    assert_eq!((listing.items, listing.warnings), (vec![], vec![]));
-    assert_eq!(host.calls(), vec![]);
-
     let listing = Inventory::new(&host).list(Some(Source::LaunchAgent));
     assert_eq!(listing.items.len(), 6);
     let commands: Vec<String> = host.calls().into_iter().map(|c| c.command).collect();
@@ -283,4 +279,164 @@ fn a_refused_action_runs_no_command_and_writes_no_log() {
         .apply("launch-agent:com.nope", Switch::Active, false)
         .unwrap_err();
     assert!(log_lines(&host).is_empty());
+}
+
+// Cron source. The `cron` fixture crontab has comments, env lines, a blank
+// line, three active entries and one entry that is switched off by our marker.
+
+const SYNC: &str = "cron:b5627077af";
+const WEEKLY: &str = "cron:818135d681";
+
+#[test]
+fn lists_cron_entries_and_skips_comments_blank_and_env_lines() {
+    let host = fixture("cron");
+    let listing = Inventory::new(&host).list(Some(Source::Cron));
+    assert_eq!(listing.warnings, vec![]);
+    let ids: Vec<&str> = listing.items.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, [SYNC, "cron:816d5b9452", "cron:34b78f8547", WEEKLY]);
+    let sync = item(&listing.items, SYNC);
+    assert_eq!(sync.source, Source::Cron);
+    assert_eq!(sync.name, "/opt/sync.sh --quiet");
+    assert_eq!(sync.schedule.as_deref(), Some("*/15 * * * *"));
+    assert_eq!(
+        (sync.active, sync.autostart, &sync.switches),
+        (Some(true), None, &vec![Switch::Active])
+    );
+}
+
+#[test]
+fn cron_specials_and_marker_lines_are_entries() {
+    let host = fixture("cron");
+    let items = Inventory::new(&host).list(Some(Source::Cron)).items;
+    let boot = item(&items, "cron:816d5b9452");
+    assert_eq!(boot.schedule.as_deref(), Some("@reboot"));
+    assert_eq!(boot.name, "/opt/boot.sh");
+    let daily = item(&items, "cron:34b78f8547");
+    assert_eq!(daily.schedule.as_deref(), Some("@daily"));
+    assert_eq!(daily.name, "FOO=1 /opt/clean.sh");
+    let weekly = item(&items, WEEKLY);
+    assert_eq!(weekly.active, Some(false));
+    assert_eq!(weekly.schedule.as_deref(), Some("30 3 * * 1"));
+}
+
+#[test]
+fn no_crontab_for_user_is_an_empty_list_not_a_warning() {
+    let host = fixture("cron-empty");
+    let listing = Inventory::new(&host).list(Some(Source::Cron));
+    assert_eq!((listing.items, listing.warnings), (vec![], vec![]));
+}
+
+// The cron fixtures answer `crontab -l` three times: for the lookup, for the
+// read inside apply, and for the list after the change.
+
+fn crontab_stdin(host: &FixtureHost) -> Vec<String> {
+    host.calls()
+        .into_iter()
+        .filter(|c| c.command == "crontab -")
+        .map(|c| c.stdin.unwrap())
+        .collect()
+}
+
+#[test]
+fn cron_off_comments_the_line_and_keeps_its_id() {
+    let host = fixture("cron");
+    let now = Inventory::new(&host)
+        .apply(SYNC, Switch::Active, false)
+        .unwrap();
+    assert_eq!((now.id.as_str(), now.active), (SYNC, Some(false)));
+    let expected = "# Mission Control vault snapshot push moved to launchd\n\
+        MAILTO=adam@example.com\nPATH=/usr/local/bin:/usr/bin\n\n\
+        #macbgapps-off# */15 * * * * /opt/sync.sh --quiet\n\
+        @reboot /opt/boot.sh\n@daily FOO=1 /opt/clean.sh\n\
+        #macbgapps-off# 30 3 * * 1 /opt/weekly.sh\n";
+    assert_eq!(crontab_stdin(&host), [expected]);
+}
+
+#[test]
+fn cron_on_removes_the_marker() {
+    let host = fixture("cron-on");
+    let now = Inventory::new(&host)
+        .apply(WEEKLY, Switch::Active, true)
+        .unwrap();
+    assert_eq!((now.id.as_str(), now.active), (WEEKLY, Some(true)));
+    let sent = &crontab_stdin(&host)[0];
+    assert!(sent.contains("\n30 3 * * 1 /opt/weekly.sh\n"), "{sent}");
+    assert!(!sent.contains("weekly.sh\n#macbgapps"), "{sent}");
+    assert_eq!(sent.matches("#macbgapps-off#").count(), 0, "{sent}");
+}
+
+#[test]
+fn cron_change_copies_the_old_crontab_to_a_backup_file_first() {
+    let host = fixture("cron");
+    Inventory::new(&host)
+        .apply(SYNC, Switch::Active, false)
+        .unwrap();
+    let dir = host
+        .home()
+        .join("Library/Application Support/macbgapps/backups");
+    let files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(files.len(), 1);
+    let name = files[0].file_name().unwrap().to_str().unwrap();
+    // crontab-YYYYMMDDTHHMMSSZ is 24 characters
+    assert!(
+        name.starts_with("crontab-20") && name.ends_with('Z') && name.len() == 24,
+        "{name}"
+    );
+    let saved = std::fs::read_to_string(&files[0]).unwrap();
+    assert!(
+        saved.contains("*/15 * * * * /opt/sync.sh --quiet\n"),
+        "{saved}"
+    );
+    assert!(!saved.contains("#macbgapps-off# */15"), "{saved}");
+    assert!(
+        saved.contains("#macbgapps-off# 30 3"),
+        "backup must be the old text"
+    );
+}
+
+#[test]
+fn two_cron_changes_in_one_second_keep_two_backups() {
+    let host = fixture("cron");
+    let inv = Inventory::new(&host);
+    inv.apply(SYNC, Switch::Active, false).unwrap();
+    // The fixture answers a third and later calls with the changed text,
+    // so this second change sees SYNC already off and then switches WEEKLY on.
+    inv.apply(WEEKLY, Switch::Active, true).unwrap();
+    let dir = host
+        .home()
+        .join("Library/Application Support/macbgapps/backups");
+    assert_eq!(std::fs::read_dir(dir).unwrap().count(), 2);
+}
+
+#[test]
+fn a_cron_item_already_in_the_wanted_state_writes_nothing() {
+    let host = fixture("cron");
+    Inventory::new(&host)
+        .apply(WEEKLY, Switch::Active, false)
+        .unwrap();
+    assert_eq!(crontab_stdin(&host), Vec::<String>::new());
+    assert!(!host
+        .home()
+        .join("Library/Application Support/macbgapps/backups")
+        .exists());
+}
+
+#[test]
+fn a_failed_crontab_write_returns_its_stderr_and_logs_ok_false() {
+    let host = fixture("cron-fails");
+    let err = Inventory::new(&host)
+        .apply(SYNC, Switch::Active, false)
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ApplyError::Failed("crontab: installing new crontab failed".into())
+    );
+    let lines = log_lines(&host);
+    assert_eq!(
+        (lines.len(), &lines[0]["ok"]),
+        (1, &serde_json::json!(false))
+    );
 }

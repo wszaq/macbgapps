@@ -190,3 +190,59 @@ fn help_documents_the_set_command() {
         .success()
         .stdout(contains("macbgapps set"));
 }
+
+#[test]
+fn list_source_cron_shows_the_fixture_crontab() {
+    let v = json_of(macbgapps("cron").args(["list", "--json", "--source", "cron"]));
+    assert_eq!(v["warnings"], json!([]));
+    assert_eq!(v["items"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        v["items"][0],
+        json!({
+            "id": "cron:b5627077af",
+            "source": "cron",
+            "name": "/opt/sync.sh --quiet",
+            "detail": "*/15 * * * * /opt/sync.sh --quiet",
+            "active": true,
+            "autostart": null,
+            "schedule": "*/15 * * * *",
+            "last_exit": null,
+            "pid": null,
+            "read_only": null,
+            "switches": ["active"]
+        })
+    );
+}
+
+#[test]
+fn set_cron_off_with_yes_writes_the_crontab_through_stdin() {
+    // The CLI looks the item up for the prompt too, so `cron-cli` answers
+    // `crontab -l` four times: lookup, lookup, read, list.
+    let dir = tempfile::tempdir().unwrap();
+    let calls = dir.path().join("calls.jsonl");
+    macbgapps("cron-cli")
+        .env("MACBGAPPS_FIXTURE_CALLS", &calls)
+        .args(["set", "cron:b5627077af", "active", "off", "--yes"])
+        .assert()
+        .success()
+        .stdout(contains("cron:b5627077af active is now off"));
+    let write = std::fs::read_to_string(&calls)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .find(|c| c["command"] == "crontab -")
+        .expect("crontab - was not run");
+    assert!(write["stdin"]
+        .as_str()
+        .unwrap()
+        .contains("#macbgapps-off# */15 * * * * /opt/sync.sh --quiet\n"));
+}
+
+#[test]
+fn set_cron_autostart_is_refused_because_cron_has_no_such_switch() {
+    macbgapps("cron")
+        .args(["set", "cron:b5627077af", "autostart", "off", "--yes"])
+        .assert()
+        .code(2)
+        .stderr(contains("no Autostart switch"));
+}

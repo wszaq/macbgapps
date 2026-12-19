@@ -10,6 +10,11 @@
       "status": 0,
       "stdout": "\n\tdisabled services = {\n\t\t\"com.apple.Siri.agent\" => disabled\n\t\t\"com.example.paused\" => disabled\n\t\t\"com.example.keeper\" => enabled\n\t}\n",
       "stderr": ""
+    },
+    "crontab -l": {
+      "status": 1,
+      "stdout": "",
+      "stderr": "crontab: no crontab for aurora\n"
     }
   }
 }
