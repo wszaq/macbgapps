@@ -314,10 +314,10 @@ fn list_json_source_login_item_prints_login_items_from_osascript() {
     assert_eq!(
         v["items"][0],
         json!({
-            "id": "login-item:Plaud",
+            "id": "login-item:Recorder",
             "source": "login-item",
-            "name": "Plaud",
-            "detail": "/Applications/Plaud.app",
+            "name": "Recorder",
+            "detail": "/Applications/Recorder.app",
             "active": true,
             "autostart": true,
             "schedule": null,

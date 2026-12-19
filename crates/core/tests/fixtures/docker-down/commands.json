@@ -4,7 +4,7 @@
     "docker ps -a --format {{json .}}": {
       "status": 1,
       "stdout": "",
-      "stderr": "Cannot connect to the Docker daemon at unix:///Users/aurora/.colima/default/docker.sock. Is the docker daemon running?\n"
+      "stderr": "Cannot connect to the Docker daemon at unix:///Users/me/.colima/default/docker.sock. Is the docker daemon running?\n"
     },
     "colima status": {
       "status": 1,

@@ -3,26 +3,26 @@
   "commands": {
     "ps -axo pid=,comm=": {
       "status": 0,
-      "stdout": " 991 /Applications/Plaud.app/Contents/MacOS/Plaud\n 992 /Applications/Plaud.app/Contents/Frameworks/Helper\n1200 /Applications/Grok Bot.app/Contents/MacOS/Grok Bot\n  55 /usr/sbin/cron\n",
+      "stdout": " 991 /Applications/Recorder.app/Contents/MacOS/Recorder\n 992 /Applications/Recorder.app/Contents/Frameworks/Helper\n1200 /Applications/Chat Helper.app/Contents/MacOS/Chat Helper\n  55 /usr/sbin/cron\n",
       "stderr": ""
     },
-    "osascript -e tell application \"System Events\" to delete login item \"Nod\"": {
+    "osascript -e tell application \"System Events\" to delete login item \"Pinger\"": {
       "status": 0
     },
     "osascript -e tell application \"System Events\" -e set out to \"\" -e repeat with i in login items -e set out to out & name of i & tab & path of i & tab & hidden of i & linefeed -e end repeat -e return out -e end tell": [
       {
         "status": 0,
-        "stdout": "Plaud\t/Applications/Plaud.app\tfalse\nGrok, Bot\t/Applications/Grok Bot.app\tfalse\nNod\t/Applications/Nod.app\ttrue\n",
+        "stdout": "Recorder\t/Applications/Recorder.app\tfalse\nChat, Helper\t/Applications/Chat Helper.app\tfalse\nPinger\t/Applications/Pinger.app\ttrue\n",
         "stderr": ""
       },
       {
         "status": 0,
-        "stdout": "Plaud\t/Applications/Plaud.app\tfalse\nGrok, Bot\t/Applications/Grok Bot.app\tfalse\nNod\t/Applications/Nod.app\ttrue\n",
+        "stdout": "Recorder\t/Applications/Recorder.app\tfalse\nChat, Helper\t/Applications/Chat Helper.app\tfalse\nPinger\t/Applications/Pinger.app\ttrue\n",
         "stderr": ""
       },
       {
         "status": 0,
-        "stdout": "Plaud\t/Applications/Plaud.app\tfalse\nGrok, Bot\t/Applications/Grok Bot.app\tfalse\n",
+        "stdout": "Recorder\t/Applications/Recorder.app\tfalse\nChat, Helper\t/Applications/Chat Helper.app\tfalse\n",
         "stderr": ""
       }
     ]

@@ -505,8 +505,8 @@ fn cron_off_comments_the_line_and_keeps_its_id() {
         .apply(SYNC, Switch::Active, false)
         .unwrap();
     assert_eq!((now.id.as_str(), now.active), (SYNC, Some(false)));
-    let expected = "# Mission Control vault snapshot push moved to launchd\n\
-        MAILTO=adam@example.com\nPATH=/usr/local/bin:/usr/bin\n\n\
+    let expected = "# Old backup job moved to launchd\n\
+        MAILTO=me@example.com\nPATH=/usr/local/bin:/usr/bin\n\n\
         #macbgapps-off# */15 * * * * /opt/sync.sh --quiet\n\
         @reboot /opt/boot.sh\n@daily FOO=1 /opt/clean.sh\n\
         #macbgapps-off# 30 3 * * 1 /opt/weekly.sh\n";
@@ -704,26 +704,26 @@ fn lists_login_items_with_path_running_state_and_saved_items() {
     assert_eq!(
         ids,
         [
-            "login-item:Plaud",
-            "login-item:Grok, Bot",
-            "login-item:Nod",
+            "login-item:Recorder",
+            "login-item:Chat, Helper",
+            "login-item:Pinger",
             "login-item:Old App"
         ]
     );
-    let plaud = item(&items, "login-item:Plaud");
-    assert_eq!(plaud.detail, "/Applications/Plaud.app");
+    let plaud = item(&items, "login-item:Recorder");
+    assert_eq!(plaud.detail, "/Applications/Recorder.app");
     assert_eq!(
         (plaud.active, plaud.pid, plaud.autostart),
         (Some(true), Some(991), Some(true))
     );
     assert_eq!(plaud.switches, vec![Switch::Autostart]);
     assert_eq!(plaud.read_only, None);
-    let nod = item(&items, "login-item:Nod");
+    let nod = item(&items, "login-item:Pinger");
     assert_eq!((nod.active, nod.pid), (Some(false), None));
     // A comma in the name does not split it.
     assert_eq!(
-        item(&items, "login-item:Grok, Bot").detail,
-        "/Applications/Grok Bot.app"
+        item(&items, "login-item:Chat, Helper").detail,
+        "/Applications/Chat Helper.app"
     );
     // An item that we removed stays listed from state.json, with autostart off.
     let old = item(&items, "login-item:Old App");
@@ -751,35 +751,35 @@ fn a_login_items_failure_becomes_a_warning() {
 fn login_item_autostart_off_saves_the_path_then_deletes_the_item() {
     let host = fixture("login-items");
     let now = Inventory::new(&host)
-        .apply("login-item:Nod", Switch::Autostart, false)
+        .apply("login-item:Pinger", Switch::Autostart, false)
         .unwrap();
     assert_eq!(
         commands(&host)
             .iter()
             .filter(|c| c.contains("delete login item"))
             .collect::<Vec<_>>(),
-        ["osascript -e tell application \"System Events\" to delete login item \"Nod\""]
+        ["osascript -e tell application \"System Events\" to delete login item \"Pinger\""]
     );
     assert_eq!(
         state_json(&host),
         serde_json::json!({"login_items": [
             {"name": "Old App", "path": "/Applications/Old App.app"},
-            {"name": "Nod", "path": "/Applications/Nod.app", "hidden": true}]})
+            {"name": "Pinger", "path": "/Applications/Pinger.app", "hidden": true}]})
     );
     assert_eq!(
         (now.autostart, now.detail.as_str()),
-        (Some(false), "/Applications/Nod.app")
+        (Some(false), "/Applications/Pinger.app")
     );
-    assert_eq!(log_lines(&host)[0]["id"], "login-item:Nod");
+    assert_eq!(log_lines(&host)[0]["id"], "login-item:Pinger");
 }
 
 #[test]
 fn login_item_autostart_on_makes_it_from_the_saved_path_and_clears_the_state() {
     let host = fixture("login-items-on");
     let now = Inventory::new(&host)
-        .apply("login-item:Nod", Switch::Autostart, true)
+        .apply("login-item:Pinger", Switch::Autostart, true)
         .unwrap();
-    assert!(commands(&host).contains(&"osascript -e tell application \"System Events\" to make login item at end with properties {path:\"/Applications/Nod.app\", hidden:true}".to_string()));
+    assert!(commands(&host).contains(&"osascript -e tell application \"System Events\" to make login item at end with properties {path:\"/Applications/Pinger.app\", hidden:true}".to_string()));
     assert_eq!(state_json(&host), serde_json::json!({"login_items": []}));
     assert_eq!(now.autostart, Some(true));
 }
@@ -788,7 +788,7 @@ fn login_item_autostart_on_makes_it_from_the_saved_path_and_clears_the_state() {
 fn a_failed_login_item_delete_keeps_the_item_and_leaves_no_saved_copy() {
     let host = fixture("login-items-fail");
     let err = Inventory::new(&host)
-        .apply("login-item:Nod", Switch::Autostart, false)
+        .apply("login-item:Pinger", Switch::Autostart, false)
         .unwrap_err();
     assert!(
         matches!(&err, ApplyError::Failed(t) if t.contains("-1728")),
@@ -801,7 +801,7 @@ fn a_failed_login_item_delete_keeps_the_item_and_leaves_no_saved_copy() {
 fn a_login_item_has_no_active_switch() {
     let host = fixture("login-items");
     let err = Inventory::new(&host)
-        .apply("login-item:Plaud", Switch::Active, false)
+        .apply("login-item:Recorder", Switch::Active, false)
         .unwrap_err();
     assert!(matches!(err, ApplyError::Unsupported(_)));
     assert!(!commands(&host).iter().any(|c| c.contains("delete")));
@@ -828,15 +828,15 @@ fn login_item_autostart_off_on_an_item_that_is_already_off_keeps_its_saved_entry
 
 #[test]
 fn a_failed_login_item_delete_keeps_a_saved_entry_that_was_there_before() {
-    // `login-items-fail-saved` has Nod in the live list and an older Nod in state.json.
+    // `login-items-fail-saved` has Pinger in the live list and an older Pinger in state.json.
     let host = fixture("login-items-fail-saved");
     Inventory::new(&host)
-        .apply("login-item:Nod", Switch::Autostart, false)
+        .apply("login-item:Pinger", Switch::Autostart, false)
         .unwrap_err();
     assert_eq!(
         state_json(&host),
         serde_json::json!({"login_items": [
-            {"name": "Nod", "path": "/Applications/Old Nod.app", "hidden": false}]})
+            {"name": "Pinger", "path": "/Applications/Old Pinger.app", "hidden": false}]})
     );
 }
 
@@ -850,7 +850,7 @@ fn login_item_autostart_off_stops_before_the_delete_when_state_json_cannot_be_sa
     std::fs::remove_file(&state).unwrap();
     std::fs::create_dir(&state).unwrap();
     let err = Inventory::new(&host)
-        .apply("login-item:Nod", Switch::Autostart, false)
+        .apply("login-item:Pinger", Switch::Autostart, false)
         .unwrap_err();
     assert!(
         matches!(&err, ApplyError::Failed(t) if t.contains("state.json")),

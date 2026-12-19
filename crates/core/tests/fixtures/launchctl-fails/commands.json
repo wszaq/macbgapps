@@ -9,7 +9,7 @@
     "crontab -l": {
       "status": 1,
       "stdout": "",
-      "stderr": "crontab: no crontab for aurora\n"
+      "stderr": "crontab: no crontab for me\n"
     },
     "ps -axo pid=,comm=": {
       "status": 0,
