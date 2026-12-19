@@ -59,7 +59,7 @@ impl BgSource for Docker {
         switch: Switch,
         on: bool,
     ) -> Result<(), ApplyError> {
-        let name = item.id.split_once(':').map_or("", |(_, n)| n);
+        let name = item.name.as_str();
         let (program, args): (&str, Vec<&str>) = match (item.source, switch) {
             (Source::Colima, _) => ("colima", vec![if on { "start" } else { "stop" }]),
             (_, Switch::Active) => ("docker", vec![if on { "start" } else { "stop" }, name]),
