@@ -3,7 +3,7 @@
 #
 # Builds the app in release mode, copies the binary to
 #   ~/Library/Application Support/macbgapps/bin/macbgapps-app
-# and loads the LaunchAgent com.aurora.macbgapps (RunAtLoad). The agent
+# and loads the LaunchAgent com.macbgapps.app (RunAtLoad). The agent
 # restarts the app after a crash, but not after "Quit macbgapps".
 # Run it again after a code change to install the new build.
 #
@@ -12,7 +12,7 @@
 # Exit:    0 done, 1 a step failed, 2 usage error
 set -euo pipefail
 
-LABEL=com.aurora.macbgapps
+LABEL=com.macbgapps.app
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN_DIR="$HOME/Library/Application Support/macbgapps/bin"
 BIN="$BIN_DIR/macbgapps-app"
@@ -20,7 +20,7 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 TARGET="gui/$(id -u)/$LABEL"
 
 case "${1:-}" in
-  -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   --uninstall)
     launchctl bootout "$TARGET" 2>/dev/null || true
     rm -f "$PLIST" "$BIN"

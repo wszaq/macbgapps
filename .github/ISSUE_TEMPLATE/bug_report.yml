@@ -1,0 +1,29 @@
+name: Bug report
+description: Something does not work as expected.
+labels: [needs-triage]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The click or command, what you expected, and what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The error text, or `macbgapps list --json --source <source>` for the item. Remove private names first.
+      render: text
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "27.2"
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: macbgapps commit
+      description: Output of `git rev-parse --short HEAD`.

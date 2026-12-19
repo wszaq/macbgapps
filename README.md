@@ -1,86 +1,124 @@
 # macbgapps
 
-A macOS menu bar app (Tauri 2, Rust) and a CLI. They list what runs in the background on this Mac: user LaunchAgents, Docker containers and the Colima VM, cron jobs, Login Items, and the system agents and daemons (read-only). Each item has an Active switch (running now) and, where it makes sense, an Autostart switch (starts at login or boot). Both front ends are thin shells over one core library (`Inventory`).
+[![CI](https://github.com/wszaq/macbgapps/actions/workflows/ci.yml/badge.svg)](https://github.com/wszaq/macbgapps/actions/workflows/ci.yml)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+
+See and control what runs in the background on your Mac, from the menu bar.
+
+macbgapps is a macOS menu bar app and a CLI, written in Rust (Tauri 2). It lists your LaunchAgents, Docker containers and the Colima VM, cron jobs, Login Items, and the system agents and daemons. Each item has an **Active** switch (running now) and, where it makes sense, an **Autostart** switch (starts at login or boot). Every change asks for confirmation, writes a log line, and backs up what it edits.
+
+<p align="center"><img src="docs/screenshot.png" alt="The macbgapps popover with LaunchAgent rows and Active and Autostart switches" width="380"></p>
+
+## Features
+
+- One list of everything that runs in the background, grouped by source, with a filter.
+- Switches for user LaunchAgents, Docker containers, the Colima VM, cron lines and Login Items.
+- Schedule, PID and last exit code of each LaunchAgent at a glance. A failed job shows its exit code in red.
+- The same core library drives the app and the `macbgapps` CLI, with `--json` output for scripts.
+- Safe by default: confirm before each change, an action log, a crontab backup before each cron edit, and the saved path of each Login Item that you switch off, so you can switch it on again.
+- System agents and daemons in `/Library` are shown read-only, because a change needs admin rights.
 
 ## Requirements
 
-- macOS, Rust toolchain (`cargo`).
-- Optional: `docker` and `colima` (Homebrew). The app and CLI also search `/opt/homebrew/bin` and `/usr/local/bin`, so they work when the app starts from Finder.
-- For `scripts/smoke.sh`: `python3`.
+- macOS. Tested on macOS 27 on Apple silicon.
+- A Rust toolchain ([rustup](https://rustup.rs)). No Node.js or Tauri CLI is needed.
+- Optional: `docker` and `colima` (Homebrew). The app also searches `/opt/homebrew/bin` and `/usr/local/bin`, so it finds them when it starts at login.
 - Login Items need the Automation permission for System Events. macOS asks on first use.
 
-## Run the app
+## Install
 
-```
-cargo run -p macbgapps-app
-```
-
-Or build and copy the binary:
-
-```
-cargo build --release -p macbgapps-app
-cp target/release/macbgapps-app /usr/local/bin/
+```sh
+git clone https://github.com/wszaq/macbgapps.git
+cd macbgapps
+scripts/install-login.sh
 ```
 
-The icon sits in the menu bar. Click it for the popover with the switches. Each change asks for confirmation first.
+The script builds a release binary, copies it to `~/Library/Application Support/macbgapps/bin/`, and loads the LaunchAgent `com.macbgapps.app`. The app then starts at each login. It restarts after a crash, but not after you choose **Quit macbgapps**. Run the script again after `git pull` to install the new build. To remove it:
 
-## CLI
-
+```sh
+scripts/install-login.sh --uninstall
 ```
-cargo run -p macbgapps-cli -- <command>      # or target/debug/macbgapps
+
+To run the app once without installing it: `cargo run -p macbgapps-app`.
+
+## Use the app
+
+Click the icon in the menu bar. The popover lists the items by source. Type in **Filter** to narrow the list. Click a switch, read the confirmation, and choose **Proceed**. If the action fails, the row shows the error and the switch goes back. The list refreshes every 5 seconds while the popover is open. Right-click the icon for **Refresh** and **Quit macbgapps**.
+
+## Use the CLI
+
+```sh
+cargo install --path crates/cli        # installs `macbgapps` into ~/.cargo/bin
 macbgapps list [--json] [--source <source>]
 macbgapps set <id> <active|autostart> <on|off> [--yes]
 ```
 
 Sources: `launch-agent`, `system-agent`, `system-daemon`, `container`, `colima`, `cron`, `login-item`.
 
-Ids: `<source>:<name>`, for example `launch-agent:com.example.job`, `container:redis`, `colima:default`, `cron:<10 hex digits>`, `login-item:Plaud`. Run `list` to see them.
+Ids have the form `<source>:<name>`, for example `launch-agent:com.example.job`, `container:redis`, `colima:default`, `cron:<10 hex digits>` or `login-item:Notes`. Run `list` to see them.
 
-| Source | Active | Autostart |
-|---|---|---|
-| launch-agent | bootout / bootstrap | `launchctl disable` / `enable` |
-| container | `docker stop` / `start` | `docker update --restart no` / `unless-stopped` |
-| colima | `colima stop` / `start` | none |
-| cron | comment the line out (`#macbgapps-off# `) | none |
-| login-item | read-only | delete / re-create the login item |
-| system-agent, system-daemon | read-only (needs admin) | read-only |
-
-A system agent shows `active`, `pid` and `last_exit` from `launchctl list`, because it loads in your gui domain. A system daemon has these as null: it lives in the system domain, and to read that needs admin rights.
-
-`list --json` prints `{"items":[...],"warnings":[...]}`. A source that fails to list gives a warning, not an error. An item has `id`, `source`, `name`, `detail`, `active`, `autostart` (true, false or null), `schedule`, `last_exit`, `pid`, `read_only` and `switches`.
-
-Exit codes of `set`: 0 ok, 1 the action failed (the command error is printed), 2 usage error, unknown id, or an item or switch that cannot be changed, 3 declined at the prompt. `list` exits 0, or 2 on a usage error.
-
-Examples:
-
-```
+```sh
 macbgapps list --json --source container
 macbgapps set launch-agent:com.example.job active off          # asks y/n
 macbgapps set launch-agent:com.example.job autostart off --yes # no prompt
 ```
 
-## Where files live
+`list --json` prints `{"items":[...],"warnings":[...]}`. A source that cannot be read gives a warning, not an error. Each item has `id`, `source`, `name`, `detail`, `active`, `autostart` (true, false or null), `schedule`, `last_exit`, `pid`, `read_only` and `switches`.
 
-All under `~/Library/Application Support/macbgapps/`:
+Exit codes of `set`: 0 ok, 1 the action failed (the error is printed), 2 usage error, unknown id, or a switch that the item does not have, 3 declined at the prompt. `list` exits 0, or 2 on a usage error.
+
+## What each switch does
+
+| Source | Active | Autostart |
+|---|---|---|
+| launch-agent | `launchctl bootout` / `bootstrap` | `launchctl disable` / `enable` (the plist file is not changed) |
+| container | `docker stop` / `start` | `docker update --restart no` / `unless-stopped` |
+| colima | `colima stop` / `start` | none |
+| cron | comments the line out with `#macbgapps-off# ` / removes the marker | none |
+| login-item | read-only | deletes / re-creates the Login Item |
+| system-agent, system-daemon | read-only (needs admin) | read-only |
+
+A system agent shows `active`, `pid` and `last_exit` from `launchctl list`, because it loads in your GUI domain. A system daemon runs in the system domain, which needs admin rights to read, so these fields are null.
+
+## Files
+
+All files are in `~/Library/Application Support/macbgapps/`:
 
 - `actions.log`: one JSON line per action (time, id, switch, old, new, ok, error).
 - `backups/`: a copy of the crontab (`crontab-<UTC time>`) before each cron change.
-- `state.json`: what the app needs to undo a change, for example the path of a deleted login item.
+- `state.json`: what the app needs to undo a change, for example the path of a deleted Login Item.
+- `bin/macbgapps-app`: the binary that `install-login.sh` installs.
 
-## Safety
+## How it works
 
-- Every `set` asks y/n unless you pass `--yes`. The app always confirms.
-- System agents and daemons in `/Library` are read-only: changing them needs admin rights, and v1 has no privileged helper. Login Item Active is read-only because the app, not the item, owns the process.
-- Never test a control action on a real job (`com.aurora.*`, `com.wszaq.*`, your crontab, your login items). Use the throwaway agent of the smoke script, label prefix `com.macbgapps.test.`.
-- If a test starts Colima, stop it again.
+The workspace has three crates:
 
-## Tests
+- `crates/core` (`macbgapps-core`): the `Inventory` facade and one module per source. All system access goes through a `Host` trait (run a command, home folder, uid), so the tests run on recorded command output in `crates/core/tests/fixtures/`.
+- `crates/cli` (`macbgapps`): a thin CLI over `Inventory`.
+- `app` (`macbgapps-app`): a Tauri 2 tray app. The front end is plain HTML, CSS and JavaScript in `app/ui/`.
 
-```
-cargo test --workspace                                  # core (fixtures, temp HOME) and CLI tests
+## Development
+
+```sh
+cargo test --workspace                                 # core and CLI tests on fixtures
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
-scripts/smoke.sh                                        # live, needs a GUI login session
+scripts/smoke.sh                                       # live test, needs a GUI login session
 ```
 
-`scripts/smoke.sh` builds the CLI, writes `~/Library/LaunchAgents/com.macbgapps.test.sleeper.plist` (`/bin/sleep 3600`), loads it, then switches Active off/on and Autostart off/on. After each step it checks `launchctl` and `list --json`. It prints PASS or FAIL per step and exits 1 on any FAIL (2 if it refuses to run). A trap always boots the agent out, runs `launchctl enable` and deletes the plist. It refuses any label that does not start with `com.macbgapps.test.`. After a run, `launchctl print-disabled gui/$UID` may still list the label as `enabled`: that is harmless, launchctl keeps the entry. The run also adds lines to `actions.log`.
+`scripts/smoke.sh` creates a throwaway LaunchAgent `com.macbgapps.test.sleeper` (`/bin/sleep 3600`), switches it with the CLI, and checks `launchctl` after each step. It refuses any label that does not start with `com.macbgapps.test.` and always removes the agent at the end.
+
+Never test a switch on a job that you depend on. Use a `com.macbgapps.test.*` agent instead.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to send a change and [SECURITY.md](SECURITY.md) to report a security problem.
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.

@@ -2,6 +2,10 @@
 name = "macbgapps-core"
 version = "0.1.0"
 edition = "2021"
+description = "Inventory and switches for macOS background jobs (LaunchAgents, Docker, cron, Login Items)"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/wszaq/macbgapps"
+publish = false
 
 [dependencies]
 libc = "0.2"

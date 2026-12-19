@@ -2,6 +2,10 @@
 name = "macbgapps-app"
 version = "0.1.0"
 edition = "2021"
+description = "macOS menu bar app to list and switch background jobs"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/wszaq/macbgapps"
+publish = false
 
 [[bin]]
 name = "macbgapps-app"

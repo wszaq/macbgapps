@@ -10,7 +10,7 @@ macbgapps: a Rust (Tauri 2) menu bar app for macOS. It lists what runs in the ba
 
 ## Safety
 
-- Never test a control action on a real `com.aurora.*` or `com.wszaq.*` job. Use a throwaway LaunchAgent with the label prefix `com.macbgapps.test.`.
+- Never test a control action on a real job that the user depends on. Use a throwaway LaunchAgent with the label prefix `com.macbgapps.test.`.
 - If a test starts Colima, stop it again.
 
 ## UI check of the tray popover
