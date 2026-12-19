@@ -1,0 +1,16 @@
+[package]
+name = "macbgapps-app"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "macbgapps-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+macbgapps-core = { path = "../crates/core" }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", features = ["tray-icon", "image-png", "custom-protocol"] }

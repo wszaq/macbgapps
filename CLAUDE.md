@@ -6,6 +6,7 @@ macbgapps: a Rust (Tauri 2) menu bar app for macOS. It lists what runs in the ba
 
 - `cargo test --workspace`: the core library tests (fixtures, temp HOME) and the CLI tests.
 - `cargo run -p macbgapps-cli -- list --json`: live inventory of this Mac.
+- `cargo run -p macbgapps-app`: the menu bar app (Tauri 2, no tauri CLI, no npm). The front end is static files in `app/ui/`. `python3 app/icons/make_icons.py` writes the icons.
 
 ## Safety
 

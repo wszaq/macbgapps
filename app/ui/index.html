@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>macbgapps</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <input id="filter" type="search" placeholder="Filter" autocomplete="off" spellcheck="false">
+    <button id="refresh" title="Refresh">&#x21bb;</button>
+  </header>
+  <div id="warnings"></div>
+  <main id="list"><p class="empty">Loading...</p></main>
+  <div id="modal" hidden>
+    <div class="dialog">
+      <p id="modal-text"></p>
+      <div class="buttons">
+        <button id="modal-no">Cancel</button>
+        <button id="modal-yes" class="primary">Proceed</button>
+      </div>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
