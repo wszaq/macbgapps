@@ -16,6 +16,7 @@ const errors = {};
 let listing = { items: [], warnings: [] };
 let visible = false;
 let busy = false;
+let applied = 0; // counts applies, so a list call older than an apply is dropped
 
 const $ = (id) => document.getElementById(id);
 
@@ -28,11 +29,16 @@ function el(tag, cls, text) {
 
 async function load() {
   if (busy) return;
+  const seen = applied;
+  let fresh;
   try {
-    listing = await invoke("list_items");
+    fresh = await invoke("list_items");
   } catch (e) {
-    listing = { items: [], warnings: [{ source: "app", message: String(e) }] };
+    fresh = { items: [], warnings: [{ source: "app", message: String(e) }] };
   }
+  // A toggle or apply that started during the call wins over this old list.
+  if (busy || seen !== applied) return;
+  listing = fresh;
   render();
 }
 
@@ -113,6 +119,7 @@ async function change(item, key, input) {
   } catch (e) {
     errors[item.id] = String(e);
   }
+  applied += 1;
   busy = false;
   render();
 }
@@ -140,7 +147,10 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("modal").hidden) $("modal-no").click();
 });
 listen("popover-shown", () => { visible = true; load(); });
-listen("popover-hidden", () => { visible = false; });
+listen("popover-hidden", () => {
+  visible = false;
+  if (!$("modal").hidden) $("modal-no").click();
+});
 listen("refresh", load);
 setInterval(() => { if (visible) load(); }, 5000);
 load();
