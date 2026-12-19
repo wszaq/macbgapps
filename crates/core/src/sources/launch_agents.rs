@@ -1,12 +1,12 @@
 //! User LaunchAgents: `~/Library/LaunchAgents/*.plist`.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use plist::{Dictionary, Value};
 
 use super::BgSource;
-use crate::{Host, Item, Source, Switch};
+use crate::{ApplyError, Host, Item, Source, Switch};
 
 pub(crate) struct LaunchAgents;
 
@@ -32,6 +32,44 @@ impl BgSource for LaunchAgents {
             item.autostart = Some(!disabled.contains(&item.name));
         }
         Ok(items)
+    }
+
+    fn apply(
+        &self,
+        host: &dyn Host,
+        item: &Item,
+        switch: Switch,
+        on: bool,
+    ) -> Result<(), ApplyError> {
+        let domain = format!("gui/{}", host.uid());
+        let target = format!("{domain}/{}", item.name);
+        let out = match (switch, on) {
+            (Switch::Active, false) => host.run("launchctl", &["bootout", &target], None),
+            (Switch::Active, true) => {
+                let dir = host.home().join("Library/LaunchAgents");
+                let path = find_plist(&dir, &item.name).ok_or_else(|| {
+                    ApplyError::Failed(format!("no plist for {} in {}", item.name, dir.display()))
+                })?;
+                host.run(
+                    "launchctl",
+                    &["bootstrap", &domain, &path.to_string_lossy()],
+                    None,
+                )
+            }
+            (Switch::Autostart, on) => {
+                let verb = if on { "enable" } else { "disable" };
+                host.run("launchctl", &[verb, &target], None)
+            }
+        };
+        if out.status == 0 {
+            return Ok(());
+        }
+        let text = out.stderr.trim();
+        Err(ApplyError::Failed(if text.is_empty() {
+            format!("launchctl exited with status {}", out.status)
+        } else {
+            text.to_string()
+        }))
     }
 }
 
@@ -92,11 +130,7 @@ pub(crate) fn scan_plists(dir: &Path, source: Source) -> Vec<Item> {
             .ok()
             .and_then(Value::into_dictionary)
             .unwrap_or_default();
-        let label = dict
-            .get("Label")
-            .and_then(Value::as_string)
-            .map(str::to_string)
-            .unwrap_or_else(|| file.trim_end_matches(".plist").to_string());
+        let label = label_of(&dict, &file);
         items.push(Item {
             id: format!("{}:{label}", source.as_str()),
             source,
@@ -113,6 +147,33 @@ pub(crate) fn scan_plists(dir: &Path, source: Source) -> Vec<Item> {
     }
     items.sort_by(|a, b| a.name.cmp(&b.name));
     items
+}
+
+/// The label of a job: its `Label` key, or else its file name without `.plist`.
+fn label_of(dict: &Dictionary, file: &str) -> String {
+    dict.get("Label")
+        .and_then(Value::as_string)
+        .map(str::to_string)
+        .unwrap_or_else(|| file.trim_end_matches(".plist").to_string())
+}
+
+/// The plist file of the job with this label. Its name can differ from the label.
+fn find_plist(dir: &Path, label: &str) -> Option<PathBuf> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let file = p.file_name().unwrap_or_default().to_string_lossy();
+            p.is_file() && file.ends_with(".plist") && !file.contains(".bak-")
+        })
+        .find(|p| {
+            let dict = Value::from_file(p)
+                .ok()
+                .and_then(Value::into_dictionary)
+                .unwrap_or_default();
+            label_of(&dict, &p.file_name().unwrap_or_default().to_string_lossy()) == label
+        })
 }
 
 fn program(dict: &Dictionary) -> String {

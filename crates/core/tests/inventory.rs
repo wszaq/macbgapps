@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use macbgapps_core::{ApplyError, FixtureHost, Inventory, Item, Source, Switch, Warning};
+use macbgapps_core::{ApplyError, FixtureHost, Host, Inventory, Item, Source, Switch, Warning};
 
 fn fixture(name: &str) -> FixtureHost {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -159,14 +159,128 @@ fn apply_rejects_an_unknown_id() {
     assert_eq!(err, ApplyError::UnknownId("launch-agent:com.nope".into()));
 }
 
+fn commands(host: &FixtureHost) -> Vec<String> {
+    host.calls().into_iter().map(|c| c.command).collect()
+}
+
+// The `control` fixture answers `launchctl list` and `print-disabled` twice:
+// before the change (keeper loaded, paused autostart off) and after it
+// (weekly loaded, keeper autostart off, paused autostart on).
+
 #[test]
-fn apply_on_a_launch_agent_is_not_supported_yet() {
-    let host = fixture("basic");
-    let err = Inventory::new(&host)
+fn active_off_boots_the_agent_out_and_returns_the_new_state() {
+    let host = fixture("control");
+    let now = Inventory::new(&host)
+        .apply("launch-agent:com.example.keeper", Switch::Active, false)
+        .unwrap();
+    assert!(commands(&host).contains(&"launchctl bootout gui/501/com.example.keeper".to_string()));
+    assert_eq!(now.active, Some(false));
+}
+
+#[test]
+fn active_on_bootstraps_the_plist_file_even_when_its_name_differs_from_the_label() {
+    let host = fixture("control");
+    let now = Inventory::new(&host)
+        .apply("launch-agent:com.example.weekly", Switch::Active, true)
+        .unwrap();
+    let plist = host.home().join("Library/LaunchAgents/weekly-job.plist");
+    assert!(commands(&host).contains(&format!("launchctl bootstrap gui/501 {}", plist.display())));
+    assert_eq!((now.active, now.pid), (Some(true), Some(77)));
+}
+
+#[test]
+fn autostart_off_disables_the_label_in_launchd() {
+    let host = fixture("control");
+    let now = Inventory::new(&host)
+        .apply("launch-agent:com.example.keeper", Switch::Autostart, false)
+        .unwrap();
+    assert!(commands(&host).contains(&"launchctl disable gui/501/com.example.keeper".to_string()));
+    assert_eq!(now.autostart, Some(false));
+}
+
+#[test]
+fn autostart_on_enables_the_label_in_launchd() {
+    let host = fixture("control");
+    let now = Inventory::new(&host)
+        .apply("launch-agent:com.example.paused", Switch::Autostart, true)
+        .unwrap();
+    assert!(commands(&host).contains(&"launchctl enable gui/501/com.example.paused".to_string()));
+    assert_eq!(now.autostart, Some(true));
+}
+
+fn log_lines(host: &FixtureHost) -> Vec<serde_json::Value> {
+    let path = host
+        .home()
+        .join("Library/Application Support/macbgapps/actions.log");
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_successful_action_appends_one_json_line_to_the_action_log() {
+    let host = fixture("control");
+    let inv = Inventory::new(&host);
+    inv.apply("launch-agent:com.example.keeper", Switch::Active, false)
+        .unwrap();
+    let lines = log_lines(&host);
+    assert_eq!(lines.len(), 1);
+    let time = lines[0]["time"].as_str().unwrap();
+    assert!(
+        time.starts_with("20") && time.ends_with('Z') && time.len() == 20,
+        "{time}"
+    );
+    let without_time = |mut v: serde_json::Value| {
+        v.as_object_mut().unwrap().remove("time");
+        v
+    };
+    assert_eq!(
+        without_time(lines[0].clone()),
+        serde_json::json!({"id": "launch-agent:com.example.keeper", "switch": "active",
+            "old": true, "new": false, "ok": true, "error": null})
+    );
+}
+
+#[test]
+fn a_failed_command_returns_its_stderr_and_logs_ok_false() {
+    let host = fixture("control-fails");
+    let inv = Inventory::new(&host);
+    let err = inv
         .apply("launch-agent:com.example.keeper", Switch::Active, false)
         .unwrap_err();
     assert_eq!(
         err,
-        ApplyError::Unsupported("launch-agent:com.example.keeper cannot be changed yet".into())
+        ApplyError::Failed("Boot-out failed: 5: Input/output error".into())
     );
+    inv.apply("launch-agent:com.example.keeper", Switch::Active, false)
+        .unwrap_err();
+    let lines = log_lines(&host);
+    assert_eq!(lines.len(), 2, "each action appends a line");
+    assert_eq!(lines[0]["ok"], false);
+    assert_eq!(lines[0]["old"], true);
+    assert_eq!(lines[0]["new"], false);
+    assert_eq!(lines[0]["error"], "Boot-out failed: 5: Input/output error");
+}
+
+#[test]
+fn a_failed_command_without_stderr_reports_its_exit_status() {
+    let host = fixture("control-fails");
+    let err = Inventory::new(&host)
+        .apply("launch-agent:com.example.keeper", Switch::Autostart, false)
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ApplyError::Failed("launchctl exited with status 1".into())
+    );
+}
+
+#[test]
+fn a_refused_action_runs_no_command_and_writes_no_log() {
+    let host = fixture("control");
+    Inventory::new(&host)
+        .apply("launch-agent:com.nope", Switch::Active, false)
+        .unwrap_err();
+    assert!(log_lines(&host).is_empty());
 }

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct CmdOutput {
@@ -77,7 +77,7 @@ impl Host for RealHost {
 }
 
 /// One command that a `FixtureHost` answered.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Call {
     /// Program and args joined by single spaces, e.g. `launchctl list`.
     pub command: String,
@@ -98,21 +98,28 @@ struct Fixture {
     commands: HashMap<String, Answer>,
 }
 
-/// A test Host. It reads `<dir>/commands.json` (keys are `program arg1 arg2`)
-/// and copies `<dir>/home` into a fresh temp HOME. It records each call in order.
+/// A test Host. It reads `<dir>/commands.json` (keys are `program arg1 arg2`;
+/// `$HOME` in a key stands for the temp HOME) and copies `<dir>/home` into a fresh temp HOME. It records each call in order.
 /// A command with no recording gives status 127.
 pub struct FixtureHost {
     fixture: Fixture,
     home: tempfile::TempDir,
     calls: Mutex<Vec<Call>>,
+    calls_log: Option<PathBuf>,
 }
 
 impl FixtureHost {
     pub fn new(dir: &Path) -> std::io::Result<FixtureHost> {
         let text = std::fs::read_to_string(dir.join("commands.json"))?;
-        let fixture: Fixture = serde_json::from_str(&text)
+        let mut fixture: Fixture = serde_json::from_str(&text)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         let home = tempfile::tempdir()?;
+        let home_text = home.path().to_string_lossy().into_owned();
+        fixture.commands = fixture
+            .commands
+            .into_iter()
+            .map(|(key, answer)| (key.replace("$HOME", &home_text), answer))
+            .collect();
         let src = dir.join("home");
         if src.is_dir() {
             copy_dir(&src, home.path())?;
@@ -121,7 +128,15 @@ impl FixtureHost {
             fixture,
             home,
             calls: Mutex::new(Vec::new()),
+            calls_log: None,
         })
+    }
+
+    /// Also appends each call as a JSON line (`{"command":..,"stdin":..}`) to
+    /// this file, so a test can read the calls of a CLI process.
+    pub fn log_calls_to(mut self, path: PathBuf) -> FixtureHost {
+        self.calls_log = Some(path);
+        self
     }
 
     /// The commands run so far, in order.
@@ -138,10 +153,20 @@ impl Host for FixtureHost {
             .join(" ");
         let mut calls = self.calls.lock().unwrap();
         let seen = calls.iter().filter(|c| c.command == command).count();
-        calls.push(Call {
+        let call = Call {
             command: command.clone(),
             stdin: stdin.map(str::to_string),
-        });
+        };
+        if let Some(path) = &self.calls_log {
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+            {
+                let _ = writeln!(file, "{}", serde_json::to_string(&call).unwrap());
+            }
+        }
+        calls.push(call);
         match self.fixture.commands.get(&command) {
             Some(Answer::One(out)) => out.clone(),
             Some(Answer::Seq(outs)) if !outs.is_empty() => outs[seen.min(outs.len() - 1)].clone(),

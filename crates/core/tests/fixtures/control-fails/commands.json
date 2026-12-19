@@ -1,0 +1,9 @@
+{
+  "uid": 501,
+  "commands": {
+    "launchctl list": { "status": 0, "stdout": "PID\tStatus\tLabel\n1038\t0\tcom.example.keeper\n", "stderr": "" },
+    "launchctl print-disabled gui/501": { "status": 0, "stdout": "\n\tdisabled services = {\n\t}\n", "stderr": "" },
+    "launchctl bootout gui/501/com.example.keeper": { "status": 5, "stdout": "", "stderr": "Boot-out failed: 5: Input/output error\n" },
+    "launchctl disable gui/501/com.example.keeper": { "status": 1 }
+  }
+}

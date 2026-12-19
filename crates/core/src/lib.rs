@@ -1,5 +1,6 @@
 //! Core of macbgapps: the `Inventory` facade over all background sources.
 
+mod appdata;
 mod host;
 mod sources;
 
@@ -139,8 +140,9 @@ impl<'h> Inventory<'h> {
         listing
     }
 
-    /// Turns one switch of one item on or off and returns the item as it is now.
-    pub fn apply(&self, id: &str, switch: Switch, on: bool) -> Result<Item, ApplyError> {
+    /// Finds an item and checks that its switch can be changed. `apply` runs
+    /// this first; a caller can run it to ask for confirmation before `apply`.
+    pub fn lookup(&self, id: &str, switch: Switch) -> Result<Item, ApplyError> {
         let source = id.split(':').next().and_then(Source::parse);
         let item = source
             .and_then(|s| self.list(Some(s)).items.into_iter().find(|i| i.id == id))
@@ -155,12 +157,28 @@ impl<'h> Inventory<'h> {
                 "{id} has no {switch:?} switch"
             )));
         }
+        Ok(item)
+    }
+
+    /// Turns one switch of one item on or off and returns the item as it is now.
+    /// Every command that runs is written to the action log.
+    pub fn apply(&self, id: &str, switch: Switch, on: bool) -> Result<Item, ApplyError> {
+        let item = self.lookup(id, switch)?;
         let module = sources::all()
             .into_iter()
             .find(|m| m.kinds().contains(&item.source));
         let module =
             module.ok_or_else(|| ApplyError::Unsupported(format!("{id} cannot be changed")))?;
-        module.apply(self.host, &item, switch, on)?;
+        let old = match switch {
+            Switch::Active => item.active,
+            Switch::Autostart => item.autostart,
+        };
+        let result = module.apply(self.host, &item, switch, on);
+        if !matches!(result, Err(ApplyError::Unsupported(_))) {
+            let error = result.as_ref().err().map(ToString::to_string);
+            appdata::log_action(self.host, id, switch, old, on, error.as_deref());
+        }
+        result?;
         self.list(Some(item.source))
             .items
             .into_iter()

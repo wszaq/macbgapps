@@ -1,0 +1,17 @@
+{
+  "uid": 501,
+  "commands": {
+    "launchctl list": [
+      { "status": 0, "stdout": "PID\tStatus\tLabel\n1038\t0\tcom.example.keeper\n-\t0\tcom.example.paused\n", "stderr": "" },
+      { "status": 0, "stdout": "PID\tStatus\tLabel\n-\t0\tcom.example.paused\n77\t0\tcom.example.weekly\n", "stderr": "" }
+    ],
+    "launchctl print-disabled gui/501": [
+      { "status": 0, "stdout": "\n\tdisabled services = {\n\t\t\"com.example.paused\" => disabled\n\t\t\"com.example.keeper\" => enabled\n\t}\n", "stderr": "" },
+      { "status": 0, "stdout": "\n\tdisabled services = {\n\t\t\"com.example.keeper\" => disabled\n\t\t\"com.example.paused\" => enabled\n\t}\n", "stderr": "" }
+    ],
+    "launchctl bootout gui/501/com.example.keeper": { "status": 0 },
+    "launchctl bootstrap gui/501 $HOME/Library/LaunchAgents/weekly-job.plist": { "status": 0 },
+    "launchctl disable gui/501/com.example.keeper": { "status": 0 },
+    "launchctl enable gui/501/com.example.paused": { "status": 0 }
+  }
+}
