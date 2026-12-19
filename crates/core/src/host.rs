@@ -31,10 +31,31 @@ pub trait Host {
 /// The real Mac.
 pub struct RealHost;
 
+/// The dirs that Homebrew uses. An app that starts from Finder or at login has a short PATH
+/// without them, so `docker` and `colima` would not be found.
+const EXTRA_PATH_DIRS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
+
+/// `path` plus the Homebrew dirs that it does not have yet (added at the end).
+fn path_with_homebrew(path: Option<&std::ffi::OsStr>) -> std::ffi::OsString {
+    let mut dirs: Vec<PathBuf> = path
+        .map(|p| std::env::split_paths(p).collect())
+        .unwrap_or_default();
+    for extra in EXTRA_PATH_DIRS {
+        if !dirs.iter().any(|d| d == Path::new(extra)) {
+            dirs.push(PathBuf::from(extra));
+        }
+    }
+    std::env::join_paths(dirs).unwrap_or_default()
+}
+
 impl Host for RealHost {
     fn run(&self, program: &str, args: &[&str], stdin: Option<&str>) -> CmdOutput {
         let child = Command::new(program)
             .args(args)
+            .env(
+                "PATH",
+                path_with_homebrew(std::env::var_os("PATH").as_deref()),
+            )
             .stdin(if stdin.is_some() {
                 Stdio::piped()
             } else {
@@ -215,4 +236,34 @@ fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    fn dirs(path: &std::ffi::OsString) -> Vec<String> {
+        std::env::split_paths(path)
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn path_gets_the_homebrew_dirs_once() {
+        let short = path_with_homebrew(Some(OsStr::new("/usr/bin:/bin")));
+        assert_eq!(
+            dirs(&short),
+            ["/usr/bin", "/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+        );
+        let full = path_with_homebrew(Some(OsStr::new("/usr/local/bin:/usr/bin")));
+        assert_eq!(
+            dirs(&full),
+            ["/usr/local/bin", "/usr/bin", "/opt/homebrew/bin"]
+        );
+        assert_eq!(
+            dirs(&path_with_homebrew(None)),
+            ["/opt/homebrew/bin", "/usr/local/bin"]
+        );
+    }
 }
