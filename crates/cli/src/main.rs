@@ -4,7 +4,9 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{builder::PossibleValuesParser, Parser, Subcommand};
+use clap::{
+    builder::PossibleValuesParser, builder::TypedValueParser, ArgAction, Parser, Subcommand,
+};
 use macbgapps_core::{ApplyError, FixtureHost, Host, Inventory, Listing, RealHost, Source, Switch};
 
 const AFTER_HELP: &str = "\
@@ -49,18 +51,22 @@ enum Cmd {
         #[arg(long)]
         json: bool,
         /// Only list items of this source
-        #[arg(long, value_parser = PossibleValuesParser::new(Source::ALL.map(Source::as_str)))]
-        source: Option<String>,
+        #[arg(long, value_parser = PossibleValuesParser::new(Source::ALL.map(Source::as_str))
+            .map(|s| Source::parse(&s).expect("a possible value is a source")))]
+        source: Option<Source>,
     },
     /// Turn one switch of one item on or off. Asks y/n unless --yes.
     Set {
         /// Item id, e.g. launch-agent:com.example.job (see `list`)
         id: String,
         /// active = running now; autostart = starts at login
-        #[arg(value_parser = ["active", "autostart"])]
-        switch: String,
-        #[arg(value_parser = ["on", "off"])]
-        state: String,
+        #[arg(value_parser = PossibleValuesParser::new(Switch::ALL.map(Switch::as_str))
+            .map(|s| Switch::parse(&s).expect("a possible value is a switch")))]
+        switch: Switch,
+        /// on or off
+        #[arg(value_name = "STATE", action = ArgAction::Set,
+            value_parser = PossibleValuesParser::new(["on", "off"]).map(|s| s == "on"))]
+        on: bool,
         /// Do not ask for confirmation
         #[arg(long)]
         yes: bool,
@@ -89,7 +95,7 @@ fn main() -> ExitCode {
     let inventory = Inventory::new(host);
     match cli.command {
         Cmd::List { json, source } => {
-            let listing = inventory.list(source.as_deref().and_then(Source::parse));
+            let listing = inventory.list(source);
             if json {
                 println!("{}", serde_json::to_string_pretty(&listing).unwrap());
             } else {
@@ -100,16 +106,9 @@ fn main() -> ExitCode {
         Cmd::Set {
             id,
             switch,
-            state,
+            on,
             yes,
-        } => {
-            let switch = if switch == "active" {
-                Switch::Active
-            } else {
-                Switch::Autostart
-            };
-            set(&inventory, &id, switch, state == "on", yes)
-        }
+        } => set(&inventory, &id, switch, on, yes),
     }
 }
 
@@ -118,11 +117,7 @@ fn set(inventory: &Inventory, id: &str, switch: Switch, on: bool, yes: bool) -> 
         Ok(item) => item,
         Err(e) => return fail(&e),
     };
-    let name = if switch == Switch::Active {
-        "active"
-    } else {
-        "autostart"
-    };
+    let name = switch.as_str();
     let word = |on: bool| if on { "on" } else { "off" };
     if !yes {
         let now = match if switch == Switch::Active {

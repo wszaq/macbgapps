@@ -23,11 +23,7 @@ async fn list_items() -> Result<Listing, String> {
 
 #[tauri::command]
 async fn apply_action(id: String, switch: String, on: bool) -> Result<Item, String> {
-    let switch = match switch.as_str() {
-        "active" => Switch::Active,
-        "autostart" => Switch::Autostart,
-        other => return Err(format!("unknown switch: {other}")),
-    };
+    let switch = Switch::parse(&switch).ok_or_else(|| format!("unknown switch: {switch}"))?;
     tauri::async_runtime::spawn_blocking(move || {
         Inventory::new(&RealHost)
             .apply(&id, switch, on)

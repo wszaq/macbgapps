@@ -4,13 +4,12 @@ mod appdata;
 mod host;
 mod sources;
 
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 
 pub use host::{Call, CmdOutput, FixtureHost, Host, RealHost};
 
-/// Where a background item comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
+/// Where a background item comes from. `as_str` is its one name, in JSON too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     LaunchAgent,
     SystemAgent,
@@ -49,12 +48,38 @@ impl Source {
     }
 }
 
-/// An on/off control of an item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
+impl Serialize for Source {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+/// An on/off control of an item. `as_str` is its one name, in JSON too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Switch {
     Active,
     Autostart,
+}
+
+impl Switch {
+    pub const ALL: [Switch; 2] = [Switch::Active, Switch::Autostart];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Switch::Active => "active",
+            Switch::Autostart => "autostart",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Switch> {
+        Switch::ALL.into_iter().find(|sw| sw.as_str() == s)
+    }
+}
+
+impl Serialize for Switch {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
 }
 
 /// One background item. `id` is `<source>:<key>` and stays stable over time.
