@@ -1,26 +1,36 @@
 //! `macbgapps`: a thin CLI over the core `Inventory`.
 
-use std::path::Path;
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{builder::PossibleValuesParser, Parser, Subcommand};
-use macbgapps_core::{FixtureHost, Host, Inventory, Listing, RealHost, Source};
+use macbgapps_core::{ApplyError, FixtureHost, Host, Inventory, Listing, RealHost, Source, Switch};
 
 const AFTER_HELP: &str = "\
 Examples:
   macbgapps list                         table of all background items
   macbgapps list --json                  {\"items\":[...],\"warnings\":[...]} for agents
   macbgapps list --source launch-agent   only user LaunchAgents
+  macbgapps set launch-agent:com.example.job active off
+                                         ask y/n, then unload the job now
+  macbgapps set launch-agent:com.example.job autostart off --yes
+                                         no prompt: do not start it at login
 
 Exit codes:
   0  ok
-  1  action failed
-  2  usage error or unknown item id
+  1  action failed (the command error is printed)
+  2  usage error, unknown item id, or an item that cannot be changed
   3  declined at the prompt
 
 Environment:
   MACBGAPPS_FIXTURE_DIR  answer commands from <dir>/commands.json and use a
-                         temp copy of <dir>/home as HOME (tests only)";
+                         temp copy of <dir>/home as HOME (tests only)
+  MACBGAPPS_FIXTURE_CALLS  with MACBGAPPS_FIXTURE_DIR: append each command that
+                         the fixture Host answers to this file (tests only)
+
+Every action is logged as a JSON line in
+~/Library/Application Support/macbgapps/actions.log";
 
 #[derive(Parser)]
 #[command(name = "macbgapps", version, about = "List and control what runs in the background on this Mac", after_help = AFTER_HELP)]
@@ -40,6 +50,19 @@ enum Cmd {
         #[arg(long, value_parser = PossibleValuesParser::new(Source::ALL.map(Source::as_str)))]
         source: Option<String>,
     },
+    /// Turn one switch of one item on or off. Asks y/n unless --yes.
+    Set {
+        /// Item id, e.g. launch-agent:com.example.job (see `list`)
+        id: String,
+        /// active = running now; autostart = starts at login
+        #[arg(value_parser = ["active", "autostart"])]
+        switch: String,
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+        /// Do not ask for confirmation
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -48,7 +71,10 @@ fn main() -> ExitCode {
     let host: &dyn Host = match std::env::var_os("MACBGAPPS_FIXTURE_DIR") {
         Some(dir) => match FixtureHost::new(Path::new(&dir)) {
             Ok(h) => {
-                fixture = h;
+                fixture = match std::env::var_os("MACBGAPPS_FIXTURE_CALLS") {
+                    Some(path) => h.log_calls_to(PathBuf::from(path)),
+                    None => h,
+                };
                 &fixture
             }
             Err(e) => {
@@ -69,7 +95,66 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        Cmd::Set {
+            id,
+            switch,
+            state,
+            yes,
+        } => {
+            let switch = if switch == "active" {
+                Switch::Active
+            } else {
+                Switch::Autostart
+            };
+            set(&inventory, &id, switch, state == "on", yes)
+        }
     }
+}
+
+fn set(inventory: &Inventory, id: &str, switch: Switch, on: bool, yes: bool) -> ExitCode {
+    let item = match inventory.lookup(id, switch) {
+        Ok(item) => item,
+        Err(e) => return fail(&e),
+    };
+    let name = if switch == Switch::Active {
+        "active"
+    } else {
+        "autostart"
+    };
+    let word = |on: bool| if on { "on" } else { "off" };
+    if !yes {
+        let now = match if switch == Switch::Active {
+            item.active
+        } else {
+            item.autostart
+        } {
+            Some(b) => word(b),
+            None => "unknown",
+        };
+        print!("{id}: set {name} {} (now {now}). Proceed? [y/N] ", word(on));
+        let _ = std::io::stdout().flush();
+        let mut answer = String::new();
+        let _ = std::io::stdin().lock().read_line(&mut answer);
+        if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+            println!("declined");
+            return ExitCode::from(3);
+        }
+    }
+    match inventory.apply(id, switch, on) {
+        Ok(_) => {
+            println!("{id} {name} is now {}", word(on));
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(&e),
+    }
+}
+
+fn fail(e: &ApplyError) -> ExitCode {
+    eprintln!("error: {e}");
+    ExitCode::from(match e {
+        ApplyError::Failed(_) => 1,
+        ApplyError::UnknownId(_) | ApplyError::Unsupported(_) => 2,
+    })
 }
 
 fn print_table(listing: &Listing) {

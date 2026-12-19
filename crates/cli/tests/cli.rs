@@ -1,4 +1,5 @@
 use assert_cmd::Command;
+use predicates::prelude::*;
 use predicates::str::contains;
 use serde_json::{json, Value};
 
@@ -84,4 +85,108 @@ fn help_has_examples_and_exit_codes() {
         .success()
         .stdout(contains("macbgapps list --json"))
         .stdout(contains("3  declined"));
+}
+
+const KEEPER: &str = "launch-agent:com.example.keeper";
+const BOOTOUT: &str = "launchctl bootout gui/501/com.example.keeper";
+
+/// Runs the CLI on a fixture and gives the commands that the fixture Host ran.
+fn run_set(fixture: &str, args: &[&str], stdin: &str) -> (assert_cmd::assert::Assert, Vec<String>) {
+    let dir = tempfile::tempdir().unwrap();
+    let calls = dir.path().join("calls.jsonl");
+    let assert = macbgapps(fixture)
+        .env("MACBGAPPS_FIXTURE_CALLS", &calls)
+        .arg("set")
+        .args(args)
+        .write_stdin(stdin)
+        .assert();
+    let ran = std::fs::read_to_string(&calls)
+        .unwrap_or_default()
+        .lines()
+        .map(|l| {
+            serde_json::from_str::<Value>(l).unwrap()["command"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    (assert, ran)
+}
+
+#[test]
+fn set_with_yes_runs_the_command_without_a_prompt() {
+    let (assert, ran) = run_set("control", &[KEEPER, "active", "off", "--yes"], "");
+    assert.success().stdout(contains(
+        "launch-agent:com.example.keeper active is now off",
+    ));
+    assert!(ran.contains(&BOOTOUT.to_string()), "{ran:?}");
+}
+
+#[test]
+fn set_without_yes_shows_the_action_and_runs_it_on_y() {
+    let (assert, ran) = run_set("control", &[KEEPER, "active", "off"], "y\n");
+    assert
+        .success()
+        .stdout(contains("launch-agent:com.example.keeper"))
+        .stdout(contains("active"))
+        .stdout(contains("off"))
+        .stdout(contains("[y/N]"));
+    assert!(ran.contains(&BOOTOUT.to_string()), "{ran:?}");
+}
+
+#[test]
+fn set_without_yes_accepts_yes_in_any_case() {
+    let (assert, ran) = run_set("control", &[KEEPER, "active", "off"], "YES\n");
+    assert.success();
+    assert!(ran.contains(&BOOTOUT.to_string()), "{ran:?}");
+}
+
+#[test]
+fn set_declined_at_the_prompt_exits_3_and_runs_nothing() {
+    for answer in ["n\n", "\n", "maybe\n", ""] {
+        let (assert, ran) = run_set("control", &[KEEPER, "active", "off"], answer);
+        assert.code(3);
+        assert!(!ran.contains(&BOOTOUT.to_string()), "{answer:?}: {ran:?}");
+    }
+}
+
+#[test]
+fn set_with_an_unknown_id_exits_2_without_a_prompt() {
+    let (assert, ran) = run_set(
+        "control",
+        &["launch-agent:com.nope", "active", "off"],
+        "y\n",
+    );
+    assert
+        .code(2)
+        .stderr(contains("unknown item id: launch-agent:com.nope"))
+        .stdout(predicates::str::contains("[y/N]").not());
+    assert!(!ran.iter().any(|c| c.contains("bootout")), "{ran:?}");
+}
+
+#[test]
+fn set_with_a_bad_switch_or_state_is_a_usage_error() {
+    run_set("control", &[KEEPER, "sleep", "off", "--yes"], "")
+        .0
+        .code(2);
+    run_set("control", &[KEEPER, "active", "maybe", "--yes"], "")
+        .0
+        .code(2);
+}
+
+#[test]
+fn set_that_fails_exits_1_and_prints_the_command_error() {
+    let (assert, _) = run_set("control-fails", &[KEEPER, "active", "off", "--yes"], "");
+    assert
+        .code(1)
+        .stderr(contains("Boot-out failed: 5: Input/output error"));
+}
+
+#[test]
+fn help_documents_the_set_command() {
+    macbgapps("basic")
+        .arg("--help")
+        .assert()
+        .success()
+        .stdout(contains("macbgapps set"));
 }
