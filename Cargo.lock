@@ -1789,6 +1789,7 @@ name = "macbgapps-core"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "macbgapps-core",
  "plist",
  "serde",
  "serde_json",

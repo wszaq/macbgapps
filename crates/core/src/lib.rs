@@ -1,12 +1,16 @@
 //! Core of macbgapps: the `Inventory` facade over all background sources.
 
 mod appdata;
+#[cfg(feature = "fixtures")]
+mod fixture;
 mod host;
 mod sources;
 
 use serde::{Serialize, Serializer};
 
-pub use host::{Call, CmdOutput, FixtureHost, Host, RealHost};
+#[cfg(feature = "fixtures")]
+pub use fixture::{Call, FixtureHost};
+pub use host::{CmdOutput, Host, RealHost};
 
 /// Where a background item comes from. `as_str` is its one name, in JSON too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

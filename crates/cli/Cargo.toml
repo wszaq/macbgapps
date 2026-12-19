@@ -9,7 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-macbgapps-core = { path = "../core" }
+macbgapps-core = { path = "../core", features = ["fixtures"] }
 serde_json = "1"
 
 [dev-dependencies]
