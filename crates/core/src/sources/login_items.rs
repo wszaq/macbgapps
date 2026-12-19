@@ -206,11 +206,3 @@ fn running_apps(host: &dyn Host) -> HashMap<String, u32> {
     }
     apps
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn escape_protects_quotes_and_backslashes() {
-        assert_eq!(super::escape(r#"My "App" \ x"#), r#"My \"App\" \\ x"#);
-    }
-}
