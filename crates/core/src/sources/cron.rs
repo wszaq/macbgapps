@@ -1,6 +1,7 @@
 //! The user crontab: `crontab -l`. An entry has an Active switch only.
 //! Switching off puts `#macbgapps-off# ` in front of the line.
 
+use std::collections::HashMap;
 use std::io::Write;
 
 use super::{BgSource, ListError};
@@ -20,7 +21,7 @@ impl BgSource for Cron {
     }
 
     fn list(&self, host: &dyn Host) -> Result<Vec<Item>, ListError> {
-        Ok(read(host)?.lines().filter_map(parse).collect())
+        Ok(entries(&read(host)?).into_iter().map(|(_, i)| i).collect())
     }
 
     fn apply(
@@ -31,25 +32,18 @@ impl BgSource for Cron {
         on: bool,
     ) -> Result<(), ApplyError> {
         let old = read(host).map_err(ApplyError::Failed)?;
-        let mut changed = false;
-        let lines: Vec<String> = old
-            .lines()
-            .map(|line| {
-                let (text, off) = split_marker(line);
-                if changed || id_of(text) != item.id || off != on {
-                    return line.to_string();
-                }
-                changed = true;
-                if on {
-                    text.to_string()
-                } else {
-                    format!("{OFF}{text}")
-                }
-            })
-            .collect();
-        if !changed {
+        let Some((index, entry)) = entries(&old).into_iter().find(|(_, i)| i.id == item.id) else {
+            return Ok(());
+        };
+        if entry.active == Some(on) {
             return Ok(());
         }
+        let mut lines: Vec<String> = old.lines().map(str::to_string).collect();
+        lines[index] = if on {
+            entry.detail
+        } else {
+            format!("{OFF}{}", entry.detail)
+        };
         backup(host, &old)
             .map_err(|e| ApplyError::Failed(format!("crontab backup failed: {e}")))?;
         let out = host.run("crontab", &["-"], Some(&(lines.join("\n") + "\n")));
@@ -110,6 +104,26 @@ fn split_marker(line: &str) -> (&str, bool) {
         Some(text) => (text, true),
         None => (line, false),
     }
+}
+
+/// The entries of a crontab, each with its line index. A line that is the same
+/// as an earlier entry line gets its copy number in the id, so each id is unique.
+fn entries(crontab: &str) -> Vec<(usize, Item)> {
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    let mut out = Vec::new();
+    for (index, line) in crontab.lines().enumerate() {
+        let Some(mut item) = parse(line) else {
+            continue;
+        };
+        let text = split_marker(line).0;
+        let copy = seen.entry(text).or_insert(0);
+        if *copy > 0 {
+            item.id = id_of(&format!("{text}\n{copy}"));
+        }
+        *copy += 1;
+        out.push((index, item));
+    }
+    out
 }
 
 /// Stable id from the line text without the marker: FNV-1a, 40 bits in hex.

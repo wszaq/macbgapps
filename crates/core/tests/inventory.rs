@@ -862,3 +862,29 @@ fn login_item_autostart_off_stops_before_the_delete_when_state_json_cannot_be_sa
         commands(&host)
     );
 }
+
+// The `cron-dup` crontab has the same line twice. It answers `crontab -l`
+// for the list in the test, the lookup, the read in apply and the list after.
+
+#[test]
+fn identical_cron_lines_get_different_ids_and_apply_changes_the_right_one() {
+    let host = fixture("cron-dup");
+    let inv = Inventory::new(&host);
+    let ids: Vec<String> = inv
+        .list(Some(Source::Cron))
+        .items
+        .into_iter()
+        .map(|i| i.id)
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    let now = inv.apply(&ids[1], Switch::Active, false).unwrap();
+    assert_eq!(
+        crontab_stdin(&host),
+        ["0 * * * * /opt/ping.sh\n#macbgapps-off# 0 * * * * /opt/ping.sh\n"]
+    );
+    assert_eq!(
+        (now.id.as_str(), now.active),
+        (ids[1].as_str(), Some(false))
+    );
+}

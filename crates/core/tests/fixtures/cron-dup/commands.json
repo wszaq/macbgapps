@@ -1,0 +1,30 @@
+{
+  "uid": 501,
+  "commands": {
+    "crontab -l": [
+      {
+        "status": 0,
+        "stdout": "0 * * * * /opt/ping.sh\n0 * * * * /opt/ping.sh\n",
+        "stderr": ""
+      },
+      {
+        "status": 0,
+        "stdout": "0 * * * * /opt/ping.sh\n0 * * * * /opt/ping.sh\n",
+        "stderr": ""
+      },
+      {
+        "status": 0,
+        "stdout": "0 * * * * /opt/ping.sh\n0 * * * * /opt/ping.sh\n",
+        "stderr": ""
+      },
+      {
+        "status": 0,
+        "stdout": "0 * * * * /opt/ping.sh\n#macbgapps-off# 0 * * * * /opt/ping.sh\n",
+        "stderr": ""
+      }
+    ],
+    "crontab -": {
+      "status": 0
+    }
+  }
+}
