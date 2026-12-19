@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use plist::{Dictionary, Value};
 
-use super::BgSource;
+use super::{BgSource, ListError};
 use crate::{ApplyError, Host, Item, Source, Switch};
 
 pub(crate) struct LaunchAgents;
@@ -19,7 +19,7 @@ impl BgSource for LaunchAgents {
         &[Source::LaunchAgent]
     }
 
-    fn list(&self, host: &dyn Host) -> Result<Vec<Item>, String> {
+    fn list(&self, host: &dyn Host) -> Result<Vec<Item>, ListError> {
         let dir = host.home().join("Library/LaunchAgents");
         let mut items = scan_plists(&dir, Source::LaunchAgent);
         let loaded = launchctl_list(host)?;

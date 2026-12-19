@@ -3,7 +3,7 @@
 
 use std::io::Write;
 
-use super::BgSource;
+use super::{BgSource, ListError};
 use crate::{appdata, ApplyError, Host, Item, Source, Switch};
 
 const OFF: &str = "#macbgapps-off# ";
@@ -19,7 +19,7 @@ impl BgSource for Cron {
         &[Source::Cron]
     }
 
-    fn list(&self, host: &dyn Host) -> Result<Vec<Item>, String> {
+    fn list(&self, host: &dyn Host) -> Result<Vec<Item>, ListError> {
         Ok(read(host)?.lines().filter_map(parse).collect())
     }
 

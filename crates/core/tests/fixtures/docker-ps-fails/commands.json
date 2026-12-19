@@ -5,6 +5,11 @@
       "status": 1,
       "stdout": "",
       "stderr": "permission denied\n"
+    },
+    "colima status": {
+      "status": 0,
+      "stdout": "",
+      "stderr": "time=\"2026-12-19T22:40:01+01:00\" level=info msg=\"colima is running using macOS Virtualization.Framework\"\n"
     }
   }
 }

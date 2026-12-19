@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::BgSource;
+use super::{BgSource, ListError};
 use crate::{appdata, ApplyError, Host, Item, Source, Switch};
 
 pub(crate) struct LoginItems;
@@ -33,7 +33,7 @@ impl BgSource for LoginItems {
         &[Source::LoginItem]
     }
 
-    fn list(&self, host: &dyn Host) -> Result<Vec<Item>, String> {
+    fn list(&self, host: &dyn Host) -> Result<Vec<Item>, ListError> {
         let mut entries: Vec<(String, String, bool)> = live(host)?
             .into_iter()
             .map(|e| (e.name, e.path, true))

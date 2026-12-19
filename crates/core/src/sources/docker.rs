@@ -2,8 +2,8 @@
 
 use serde::Deserialize;
 
-use super::BgSource;
-use crate::{appdata, ApplyError, Host, Item, Source, Switch};
+use super::{BgSource, ListError};
+use crate::{appdata, ApplyError, CmdOutput, Host, Item, Source, Switch};
 
 pub(crate) struct Docker;
 
@@ -29,10 +29,27 @@ impl BgSource for Docker {
         &[Source::Container, Source::Colima]
     }
 
-    fn list(&self, host: &dyn Host) -> Result<Vec<Item>, String> {
-        let mut items = containers(host)?;
-        items.extend(colima(host));
-        Ok(items)
+    /// A failing `docker ps` never hides the Colima item, so Colima can start Docker again.
+    fn list(&self, host: &dyn Host) -> Result<Vec<Item>, ListError> {
+        let out = host.run("docker", &["ps", "-a", "--format", "{{json .}}"], None);
+        // A missing `docker` or a down daemon gives no containers and no warning.
+        let down = out.status == 127 || out.stderr.contains("Cannot connect to the Docker daemon");
+        let containers = if down {
+            Ok(vec![])
+        } else {
+            containers(host, &out)
+        };
+        let vm = colima(host, down);
+        match containers {
+            Ok(mut items) => {
+                items.extend(vm);
+                Ok(items)
+            }
+            Err(message) => Err(ListError {
+                items: vm.into_iter().collect(),
+                message,
+            }),
+        }
     }
 
     fn apply(
@@ -66,12 +83,8 @@ impl BgSource for Docker {
     }
 }
 
-/// A down daemon or a missing `docker` gives no containers and no error.
-fn containers(host: &dyn Host) -> Result<Vec<Item>, String> {
-    let out = host.run("docker", &["ps", "-a", "--format", "{{json .}}"], None);
-    if out.status == 127 || out.stderr.contains("Cannot connect to the Docker daemon") {
-        return Ok(vec![]);
-    }
+/// The containers from the output of `docker ps`.
+fn containers(host: &dyn Host, out: &CmdOutput) -> Result<Vec<Item>, String> {
     if out.status != 0 {
         return Err(format!("docker ps failed: {}", out.stderr.trim()));
     }
@@ -115,7 +128,7 @@ fn exit_code(status: &str) -> Option<i32> {
 }
 
 /// The Colima VM. No item if `colima` is not installed.
-fn colima(host: &dyn Host) -> Option<Item> {
+fn colima(host: &dyn Host, docker_down: bool) -> Option<Item> {
     let out = host.run("colima", &["status"], None);
     if out.status == 127 {
         return None;
@@ -124,7 +137,11 @@ fn colima(host: &dyn Host) -> Option<Item> {
         id: "colima:default".into(),
         source: Source::Colima,
         name: "Colima VM".into(),
-        detail: "Docker runtime VM (default profile)".into(),
+        detail: if docker_down {
+            "Docker daemon down".into()
+        } else {
+            "Docker runtime VM (default profile)".into()
+        },
         active: Some(out.status == 0),
         autostart: None,
         schedule: None,

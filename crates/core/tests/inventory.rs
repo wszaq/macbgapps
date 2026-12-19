@@ -329,6 +329,8 @@ fn a_down_docker_daemon_gives_no_containers_and_no_warning() {
         "{:?}",
         listing.warnings
     );
+    let vm = item(&listing.items, "colima:default");
+    assert_eq!(vm.detail, "Docker daemon down");
 }
 
 // Cron source. The `cron` fixture crontab has comments, env lines, a blank
@@ -369,9 +371,12 @@ fn colima_is_active_when_colima_status_exits_0() {
 }
 
 #[test]
-fn any_other_docker_ps_failure_is_a_warning() {
+fn any_other_docker_ps_failure_is_a_warning_and_colima_stays_listed() {
     let host = fixture("docker-ps-fails");
-    let listing = Inventory::new(&host).list(Some(Source::Container));
+    // Only the docker module lists Colima, so its warning is the only one.
+    let listing = Inventory::new(&host).list(Some(Source::Colima));
+    let vm = item(&listing.items, "colima:default");
+    assert_eq!(vm.active, Some(true));
     assert_eq!(
         listing.warnings,
         vec![Warning {

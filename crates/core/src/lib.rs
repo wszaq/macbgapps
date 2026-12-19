@@ -125,17 +125,21 @@ impl<'h> Inventory<'h> {
             if only.is_some_and(|o| !src.kinds().contains(&o)) {
                 continue;
             }
-            match src.list(self.host) {
-                Ok(items) => listing.items.extend(
-                    items
-                        .into_iter()
-                        .filter(|i| only.is_none_or(|o| i.source == o)),
-                ),
-                Err(message) => listing.warnings.push(Warning {
-                    source: src.name().to_string(),
-                    message,
-                }),
-            }
+            let items = match src.list(self.host) {
+                Ok(items) => items,
+                Err(e) => {
+                    listing.warnings.push(Warning {
+                        source: src.name().to_string(),
+                        message: e.message,
+                    });
+                    e.items
+                }
+            };
+            listing.items.extend(
+                items
+                    .into_iter()
+                    .filter(|i| only.is_none_or(|o| i.source == o)),
+            );
         }
         listing
     }
