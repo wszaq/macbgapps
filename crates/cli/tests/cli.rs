@@ -192,6 +192,65 @@ fn help_documents_the_set_command() {
 }
 
 #[test]
+fn list_json_source_container_prints_the_containers_only() {
+    let v = json_of(macbgapps("docker").args(["list", "--json", "--source", "container"]));
+    assert_eq!(v["warnings"], json!([]));
+    let ids: Vec<&str> = v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        ["container:web", "container:worker", "container:cache"]
+    );
+    assert_eq!(
+        v["items"][1],
+        json!({
+            "id": "container:worker",
+            "source": "container",
+            "name": "worker",
+            "detail": "example/worker:3, Exited (1) 3 days ago",
+            "active": false,
+            "autostart": false,
+            "schedule": null,
+            "last_exit": 1,
+            "pid": null,
+            "read_only": null,
+            "switches": ["active", "autostart"]
+        })
+    );
+}
+
+#[test]
+fn list_with_the_docker_daemon_down_shows_colima_off_and_no_warning() {
+    let v = json_of(macbgapps("docker-down").args(["list", "--json", "--source", "colima"]));
+    assert_eq!(v["warnings"], json!([]));
+    assert_eq!(v["items"].as_array().unwrap().len(), 1);
+    assert_eq!(v["items"][0]["id"], "colima:default");
+    assert_eq!(v["items"][0]["active"], false);
+    let v = json_of(macbgapps("docker-down").args(["list", "--json", "--source", "container"]));
+    assert_eq!(
+        (v["items"].clone(), v["warnings"].clone()),
+        (json!([]), json!([]))
+    );
+}
+
+#[test]
+fn set_stops_a_container() {
+    let (assert, ran) = run_set(
+        "docker-control",
+        &["container:web", "active", "off", "--yes"],
+        "",
+    );
+    assert
+        .success()
+        .stdout(contains("container:web active is now off"));
+    assert!(ran.contains(&"docker stop web".to_string()), "{ran:?}");
+}
+
+#[test]
 fn list_json_source_login_item_prints_login_items_from_osascript() {
     let v = json_of(macbgapps("login-items").args(["list", "--json", "--source", "login-item"]));
     assert_eq!(v["warnings"], json!([]));

@@ -285,6 +285,198 @@ fn a_refused_action_runs_no_command_and_writes_no_log() {
     assert!(log_lines(&host).is_empty());
 }
 
+// Docker and Colima.
+
+#[test]
+fn lists_containers_with_state_restart_policy_and_last_exit() {
+    let host = fixture("docker");
+    let listing = Inventory::new(&host).list(Some(Source::Container));
+    assert_eq!(listing.warnings, vec![]);
+    let items = listing.items;
+    let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["container:web", "container:worker", "container:cache"]
+    );
+
+    let web = item(&items, "container:web");
+    assert_eq!(web.source, Source::Container);
+    assert_eq!(web.name, "web");
+    assert_eq!(web.detail, "nginx:1.27, Up 2 hours");
+    assert_eq!(
+        (web.active, web.autostart, web.last_exit),
+        (Some(true), Some(true), None)
+    );
+    assert_eq!(web.switches, vec![Switch::Active, Switch::Autostart]);
+    assert_eq!(web.read_only, None);
+
+    let worker = item(&items, "container:worker");
+    assert_eq!(
+        (worker.active, worker.autostart, worker.last_exit),
+        (Some(false), Some(false), Some(1))
+    );
+    assert_eq!(item(&items, "container:cache").autostart, Some(true));
+}
+
+#[test]
+fn a_down_docker_daemon_gives_no_containers_and_no_warning() {
+    let host = fixture("docker-down");
+    let listing = Inventory::new(&host).list(None);
+    let docker: Vec<&Item> = listing
+        .items
+        .iter()
+        .filter(|i| i.source == Source::Container)
+        .collect();
+    assert!(docker.is_empty());
+    assert!(
+        !listing.warnings.iter().any(|w| w.source == "docker"),
+        "{:?}",
+        listing.warnings
+    );
+}
+
+#[test]
+fn colima_is_active_when_colima_status_exits_0() {
+    let up = fixture("docker");
+    let items = Inventory::new(&up).list(Some(Source::Colima)).items;
+    let vm = item(&items, "colima:default");
+    assert_eq!(vm.source, Source::Colima);
+    assert_eq!((vm.active, vm.autostart), (Some(true), None));
+    assert_eq!(vm.switches, vec![Switch::Active]);
+
+    let down = fixture("docker-down");
+    let items = Inventory::new(&down).list(Some(Source::Colima)).items;
+    assert_eq!(item(&items, "colima:default").active, Some(false));
+}
+
+#[test]
+fn any_other_docker_ps_failure_is_a_warning() {
+    let host = fixture("docker-ps-fails");
+    let listing = Inventory::new(&host).list(Some(Source::Container));
+    assert_eq!(
+        listing.warnings,
+        vec![Warning {
+            source: "docker".into(),
+            message: "docker ps failed: permission denied".into()
+        }]
+    );
+}
+
+// The `docker-control` fixture answers each lookup, then the re-list after
+// the change. web: running, restart "always" -> stopped, "no". worker: the
+// reverse. `docker inspect` has three answers because autostart reads the
+// old policy once more. Colima: running -> stopped.
+
+#[test]
+fn active_off_stops_the_container_and_returns_the_new_state() {
+    let host = fixture("docker-control");
+    let now = Inventory::new(&host)
+        .apply("container:web", Switch::Active, false)
+        .unwrap();
+    assert!(commands(&host).contains(&"docker stop web".to_string()));
+    assert_eq!(now.active, Some(false));
+}
+
+#[test]
+fn active_on_starts_the_container() {
+    let host = fixture("docker-control");
+    let now = Inventory::new(&host)
+        .apply("container:worker", Switch::Active, true)
+        .unwrap();
+    assert!(commands(&host).contains(&"docker start worker".to_string()));
+    assert_eq!(now.active, Some(true));
+}
+
+fn notes(host: &FixtureHost) -> Vec<(String, String)> {
+    log_lines(host)
+        .iter()
+        .filter_map(|l| {
+            Some((
+                l["id"].as_str()?.to_string(),
+                l["note"].as_str()?.to_string(),
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn autostart_off_sets_restart_no_and_notes_the_old_policy_in_the_log() {
+    let host = fixture("docker-control");
+    let now = Inventory::new(&host)
+        .apply("container:web", Switch::Autostart, false)
+        .unwrap();
+    assert!(commands(&host).contains(&"docker update --restart no web".to_string()));
+    assert_eq!(now.autostart, Some(false));
+    assert_eq!(
+        notes(&host),
+        [(
+            "container:web".to_string(),
+            "old restart policy: always".to_string()
+        )]
+    );
+    // The normal action line is still there, and the note line is not it.
+    let actions = log_lines(&host)
+        .into_iter()
+        .filter(|l| l["note"].is_null())
+        .count();
+    assert_eq!(actions, 1);
+}
+
+#[test]
+fn autostart_on_sets_restart_unless_stopped() {
+    let host = fixture("docker-control");
+    let now = Inventory::new(&host)
+        .apply("container:worker", Switch::Autostart, true)
+        .unwrap();
+    assert!(commands(&host).contains(&"docker update --restart unless-stopped worker".to_string()));
+    assert_eq!(now.autostart, Some(true));
+    assert_eq!(
+        notes(&host),
+        [(
+            "container:worker".to_string(),
+            "old restart policy: no".to_string()
+        )]
+    );
+}
+
+#[test]
+fn colima_active_off_runs_colima_stop() {
+    let host = fixture("docker-control");
+    let now = Inventory::new(&host)
+        .apply("colima:default", Switch::Active, false)
+        .unwrap();
+    assert!(commands(&host).contains(&"colima stop".to_string()));
+    assert_eq!(now.active, Some(false));
+}
+
+#[test]
+fn colima_active_on_runs_colima_start() {
+    let host = fixture("docker-control");
+    let _ = Inventory::new(&host).apply("colima:default", Switch::Active, true);
+    assert!(commands(&host).contains(&"colima start".to_string()));
+}
+
+#[test]
+fn colima_has_no_autostart_switch() {
+    let host = fixture("docker");
+    let err = Inventory::new(&host)
+        .apply("colima:default", Switch::Autostart, true)
+        .unwrap_err();
+    assert!(matches!(err, ApplyError::Unsupported(_)), "{err:?}");
+}
+
+#[test]
+fn a_failed_docker_command_returns_its_stderr() {
+    let host = fixture("docker-control");
+    let err = Inventory::new(&host)
+        .apply("container:cache", Switch::Active, false)
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ApplyError::Failed("Error response from daemon: cannot stop cache".into())
+    );
+}
+
 // Slice: /Library agents and daemons (read-only).
 
 #[test]

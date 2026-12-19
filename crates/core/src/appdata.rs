@@ -31,6 +31,10 @@ pub(crate) fn log_action(
         "ok": error.is_none(),
         "error": error,
     });
+    append_line(host, line);
+}
+
+fn append_line(host: &dyn Host, line: serde_json::Value) {
     let dir = dir(host);
     let _ = std::fs::create_dir_all(&dir);
     if let Ok(mut file) = std::fs::OpenOptions::new()
@@ -40,6 +44,15 @@ pub(crate) fn log_action(
     {
         let _ = writeln!(file, "{line}");
     }
+}
+
+/// Appends one free-text line (`{"time","id","note"}`) to `actions.log`, for
+/// facts that the normal action line cannot hold, like an old restart policy.
+pub(crate) fn log_note(host: &dyn Host, id: &str, note: &str) {
+    append_line(
+        host,
+        serde_json::json!({"time": utc(now_secs()), "id": id, "note": note}),
+    );
 }
 
 fn now_secs() -> i64 {

@@ -1,6 +1,7 @@
 //! Each background source is one private module that implements `BgSource`.
 //! To add a source: write the module, then add one line to `all()`.
 
+mod docker;
 mod launch_agents;
 mod library;
 mod login_items;
@@ -34,5 +35,6 @@ pub(crate) fn all() -> Vec<Box<dyn BgSource>> {
         Box::new(launch_agents::LaunchAgents),
         Box::new(library::Library),
         Box::new(login_items::LoginItems),
+        Box::new(docker::Docker),
     ]
 }
