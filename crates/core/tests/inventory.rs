@@ -865,6 +865,48 @@ fn login_item_autostart_off_stops_before_the_delete_when_state_json_cannot_be_sa
     );
 }
 
+#[test]
+fn login_item_autostart_off_refuses_to_overwrite_a_state_json_that_does_not_parse() {
+    // A corrupt state.json holds undo data that we cannot read. Rewriting it would lose it.
+    for bad in ["{ not json", "[]", ""] {
+        let host = fixture("login-items");
+        let state = host
+            .home()
+            .join("Library/Application Support/macbgapps/state.json");
+        std::fs::write(&state, bad).unwrap();
+        let err = Inventory::new(&host)
+            .apply("login-item:Pinger", Switch::Autostart, false)
+            .unwrap_err();
+        assert!(
+            matches!(&err, ApplyError::Failed(t) if t.contains("state.json")),
+            "{bad:?}: {err:?}"
+        );
+        assert_eq!(std::fs::read_to_string(&state).unwrap(), bad);
+        assert!(
+            !commands(&host)
+                .iter()
+                .any(|c| c.contains("delete login item")),
+            "{bad:?}: {:?}",
+            commands(&host)
+        );
+    }
+}
+
+#[test]
+fn saving_state_json_leaves_no_temp_file_behind() {
+    let host = fixture("login-items");
+    Inventory::new(&host)
+        .apply("login-item:Pinger", Switch::Autostart, false)
+        .unwrap();
+    let dir = host.home().join("Library/Application Support/macbgapps");
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["actions.log", "state.json"]);
+}
+
 // The `cron-dup` crontab has the same line twice. It answers `crontab -l`
 // for the list in the test, the lookup, the read in apply and the list after.
 

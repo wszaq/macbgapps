@@ -126,11 +126,20 @@ fn state_path(host: &dyn Host) -> PathBuf {
     appdata::dir(host).join("state.json")
 }
 
-fn state(host: &dyn Host) -> Value {
-    std::fs::read_to_string(state_path(host))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_else(|| json!({}))
+/// The content of `state.json`: an empty object if the file does not exist.
+/// A file that exists but cannot be read or parsed is an error: it may hold undo data.
+fn state(host: &dyn Host) -> Result<Value, String> {
+    let path = state_path(host);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(json!({})),
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+    };
+    match serde_json::from_str::<Value>(&text) {
+        Ok(all) if all.is_object() => Ok(all),
+        Ok(_) => Err(format!("{} is not a JSON object", path.display())),
+        Err(e) => Err(format!("{} does not parse: {e}", path.display())),
+    }
 }
 
 /// A login item as System Events gives it, or as `state.json` keeps it.
@@ -166,7 +175,10 @@ fn live(host: &dyn Host) -> Result<Vec<Entry>, String> {
 
 /// The login items that we removed.
 fn saved(host: &dyn Host) -> Vec<Entry> {
-    state(host)["login_items"]
+    let Ok(all) = state(host) else {
+        return vec![];
+    };
+    all["login_items"]
         .as_array()
         .into_iter()
         .flatten()
@@ -175,9 +187,11 @@ fn saved(host: &dyn Host) -> Vec<Entry> {
 }
 
 /// Saves a removed item (`Some`), or forgets the item (`None`).
-/// Other keys in `state.json` stay as they are.
+/// Other keys in `state.json` stay as they are. A `state.json` that does not parse stays
+/// as it is, and the save fails. The write goes to a temp file first, so a crash keeps the old file.
 fn save(host: &dyn Host, name: &str, entry: Option<&Entry>) -> std::io::Result<()> {
-    let mut all = state(host);
+    let mut all =
+        state(host).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     let mut list: Vec<Value> = all["login_items"].as_array().cloned().unwrap_or_default();
     list.retain(|e| e["name"] != name);
     if let Some(entry) = entry {
@@ -185,10 +199,12 @@ fn save(host: &dyn Host, name: &str, entry: Option<&Entry>) -> std::io::Result<(
     }
     all["login_items"] = Value::Array(list);
     std::fs::create_dir_all(appdata::dir(host))?;
-    std::fs::write(
-        state_path(host),
-        serde_json::to_string_pretty(&all).unwrap(),
-    )
+    let path = state_path(host);
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, serde_json::to_string_pretty(&all).unwrap())?;
+    std::fs::rename(&temp, &path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&temp);
+    })
 }
 
 /// One `ps` call. Gives app path -> pid of the process in `<app>/Contents/MacOS/`.
