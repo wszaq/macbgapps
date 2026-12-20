@@ -1,5 +1,7 @@
 //! Docker containers (through `docker`) and the Colima VM (through `colima`).
 
+use std::collections::HashMap;
+
 use serde::Deserialize;
 
 use super::{error_text, BgSource, ListError};
@@ -84,26 +86,54 @@ fn containers(host: &dyn Host, out: &CmdOutput) -> Result<Vec<Item>, String> {
     if out.status != 0 {
         return Err(format!("docker ps failed: {}", out.stderr.trim()));
     }
-    let mut items = vec![];
+    let mut rows = vec![];
     for line in out.stdout.lines().filter(|l| !l.trim().is_empty()) {
         let ps: Ps = serde_json::from_str(line).map_err(|e| format!("docker ps output: {e}"))?;
         let name = ps.names.split(',').next().unwrap_or_default().to_string();
-        let policy = restart_policy(host, &name);
-        items.push(Item {
+        rows.push((name, ps));
+    }
+    let names: Vec<&str> = rows.iter().map(|(name, _)| name.as_str()).collect();
+    let policies = restart_policies(host, &names);
+    Ok(rows
+        .into_iter()
+        .map(|(name, ps)| Item {
             id: format!("container:{name}"),
             source: Source::Container,
             detail: format!("{}, {}", ps.image, ps.status),
             active: Some(ps.state == "running"),
-            autostart: policy.map(|p| p != "no" && !p.is_empty()),
+            autostart: policies.get(&name).map(|p| p != "no" && !p.is_empty()),
             schedule: None,
             last_exit: exit_code(&ps.status),
             pid: None,
             read_only: None,
             switches: vec![Switch::Active, Switch::Autostart],
             name,
-        });
+        })
+        .collect())
+}
+
+/// The restart policy of every named container, from one `docker inspect` call.
+/// A name that `docker inspect` cannot find is not in the map (it exits 1 and still
+/// prints the others), so that container has unknown autostart.
+fn restart_policies(host: &dyn Host, names: &[&str]) -> HashMap<String, String> {
+    if names.is_empty() {
+        return HashMap::new();
     }
-    Ok(items)
+    let mut args = vec![
+        "inspect",
+        "--format",
+        "{{.Name}} {{.HostConfig.RestartPolicy.Name}}",
+    ];
+    args.extend(names);
+    let out = host.run("docker", &args, None);
+    out.stdout
+        .lines()
+        .filter_map(|line| {
+            // `.Name` has a leading slash. A container name has no space.
+            let (name, policy) = line.strip_prefix('/')?.split_once(' ')?;
+            Some((name.to_string(), policy.trim().to_string()))
+        })
+        .collect()
 }
 
 fn restart_policy(host: &dyn Host, name: &str) -> Option<String> {

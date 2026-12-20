@@ -317,6 +317,32 @@ fn lists_containers_with_state_restart_policy_and_last_exit() {
 }
 
 #[test]
+fn listing_containers_reads_all_restart_policies_in_one_docker_inspect() {
+    let host = fixture("docker");
+    Inventory::new(&host).list(Some(Source::Container));
+    assert_eq!(
+        commands(&host),
+        [
+            "docker ps -a --format {{json .}}",
+            "docker inspect --format {{.Name}} {{.HostConfig.RestartPolicy.Name}} web worker cache",
+            "colima status"
+        ]
+    );
+}
+
+#[test]
+fn a_container_that_docker_inspect_cannot_find_has_unknown_autostart() {
+    // `docker inspect` exits 1 for a missing name but still prints the others.
+    let host = fixture("docker-inspect-partial");
+    let listing = Inventory::new(&host).list(Some(Source::Container));
+    assert_eq!(listing.warnings, vec![]);
+    let autostart = |id: &str| item(&listing.items, id).autostart;
+    assert_eq!(autostart("container:web"), Some(true));
+    assert_eq!(autostart("container:worker"), None);
+    assert_eq!(autostart("container:cache"), Some(true));
+}
+
+#[test]
 fn a_down_docker_daemon_gives_no_containers_and_no_warning() {
     let host = fixture("docker-down");
     let listing = Inventory::new(&host).list(None);
@@ -390,8 +416,9 @@ fn any_other_docker_ps_failure_is_a_warning_and_colima_stays_listed() {
 
 // The `docker-control` fixture answers each lookup, then the re-list after
 // the change. web: running, restart "always" -> stopped, "no". worker: the
-// reverse. `docker inspect` has three answers because autostart reads the
-// old policy once more. Colima: running -> stopped.
+// reverse. The batch `docker inspect` has two answers (list, re-list). The
+// per-name `docker inspect` has one answer: the old policy that autostart reads.
+// Colima: running -> stopped.
 
 #[test]
 fn active_off_stops_the_container_and_returns_the_new_state() {
