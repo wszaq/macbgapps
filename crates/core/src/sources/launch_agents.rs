@@ -22,16 +22,26 @@ impl BgSource for LaunchAgents {
     fn list(&self, host: &dyn Host) -> Result<Vec<Item>, ListError> {
         let dir = host.home().join("Library/LaunchAgents");
         let mut items = scan_plists(&dir, Source::LaunchAgent);
-        let loaded = launchctl_list(host)?;
-        let disabled = disabled_labels(host, &format!("gui/{}", host.uid()))?;
-        for item in &mut items {
-            let state = loaded.get(&item.name);
-            item.active = Some(state.is_some());
-            item.pid = state.and_then(|s| s.0);
-            item.last_exit = state.map(|s| s.1);
-            item.autostart = Some(!disabled.contains(&item.name));
+        let loaded = launchctl_list(host);
+        let disabled = disabled_labels(host, &format!("gui/{}", host.uid()));
+        if let Ok(loaded) = &loaded {
+            for item in &mut items {
+                let state = loaded.get(&item.name);
+                item.active = Some(state.is_some());
+                item.pid = state.and_then(|s| s.0);
+                item.last_exit = state.map(|s| s.1);
+            }
         }
-        Ok(items)
+        if let Ok(disabled) = &disabled {
+            for item in &mut items {
+                item.autostart = Some(!disabled.contains(&item.name));
+            }
+        }
+        // A failed command keeps the plists that were scanned, with that state unknown.
+        match (loaded, disabled) {
+            (Ok(_), Ok(_)) => Ok(items),
+            (Err(message), _) | (_, Err(message)) => Err(ListError { items, message }),
+        }
     }
 
     fn apply(

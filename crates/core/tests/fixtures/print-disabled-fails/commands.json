@@ -1,0 +1,28 @@
+{
+  "uid": 501,
+  "commands": {
+    "launchctl list": {
+      "status": 0,
+      "stdout": "PID\tStatus\tLabel\n1038\t0\tcom.example.keeper\n",
+      "stderr": ""
+    },
+    "crontab -l": {
+      "status": 1,
+      "stdout": "",
+      "stderr": "crontab: no crontab for me\n"
+    },
+    "ps -axo pid=,comm=": {
+      "status": 0,
+      "stdout": ""
+    },
+    "osascript -e tell application \"System Events\" -e set out to \"\" -e repeat with i in login items -e set out to out & name of i & tab & path of i & tab & hidden of i & linefeed -e end repeat -e return out -e end tell": {
+      "status": 0,
+      "stdout": ""
+    },
+    "launchctl print-disabled gui/501": {
+      "status": 5,
+      "stdout": "",
+      "stderr": "Input/output error\n"
+    }
+  }
+}

@@ -45,9 +45,12 @@ fn list_json_prints_items_and_warnings() {
 fn list_json_reports_a_failing_source_as_a_warning() {
     let v = json_of(macbgapps("launchctl-fails").args(["list", "--json"]));
     assert_eq!(
-        v,
-        json!({"items": [], "warnings": [{"source": "launch-agents", "message": "launchctl list failed: Input/output error"}]})
+        v["warnings"],
+        json!([{"source": "launch-agents", "message": "launchctl list failed: Input/output error"}])
     );
+    // The scanned plist still lists, with its state unknown.
+    assert_eq!(v["items"].as_array().unwrap().len(), 1);
+    assert_eq!(v["items"][0]["active"], Value::Null);
 }
 
 #[test]

@@ -124,14 +124,39 @@ fn schedule_text_covers_interval_calendar_run_at_load_and_keep_alive() {
 fn a_failing_source_becomes_a_warning_and_list_still_returns() {
     let host = fixture("launchctl-fails");
     let listing = Inventory::new(&host).list(None);
-    assert_eq!(listing.items, vec![]);
     assert_eq!(
         listing.warnings,
-        vec![Warning {
-            source: "launch-agents".into(),
-            message: "launchctl list failed: Input/output error".into()
-        }]
+        vec![launch_agents_warning(
+            "launchctl list failed: Input/output error"
+        )]
     );
+    // The plist that was scanned still lists, with its state unknown.
+    let keeper = item(&listing.items, "launch-agent:com.example.keeper");
+    assert_eq!(keeper.active, None);
+    assert_eq!(keeper.switches, vec![Switch::Active, Switch::Autostart]);
+}
+
+#[test]
+fn a_failing_print_disabled_keeps_the_agents_and_their_loaded_state() {
+    let host = fixture("print-disabled-fails");
+    let listing = Inventory::new(&host).list(None);
+    assert_eq!(
+        listing.warnings,
+        vec![launch_agents_warning(
+            "launchctl print-disabled gui/501 failed: Input/output error"
+        )]
+    );
+    let keeper = item(&listing.items, "launch-agent:com.example.keeper");
+    assert_eq!(keeper.active, Some(true));
+    assert_eq!(keeper.pid, Some(1038));
+    assert_eq!(keeper.autostart, None);
+}
+
+fn launch_agents_warning(message: &str) -> Warning {
+    Warning {
+        source: "launch-agents".into(),
+        message: message.into(),
+    }
 }
 
 #[test]
