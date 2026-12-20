@@ -42,6 +42,15 @@ fn list_json_prints_items_and_warnings() {
 }
 
 #[test]
+fn the_fixture_hook_prints_a_notice_on_stderr() {
+    macbgapps("basic")
+        .args(["list", "--json"])
+        .assert()
+        .success()
+        .stderr(contains("MACBGAPPS_FIXTURE_DIR is set"));
+}
+
+#[test]
 fn list_json_reports_a_failing_source_as_a_warning() {
     let v = json_of(macbgapps("launchctl-fails").args(["list", "--json"]));
     assert_eq!(

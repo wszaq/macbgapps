@@ -79,6 +79,9 @@ fn main() -> ExitCode {
     let host: &dyn Host = match std::env::var_os("MACBGAPPS_FIXTURE_DIR") {
         Some(dir) => match FixtureHost::new(Path::new(&dir)) {
             Ok(h) => {
+                eprintln!(
+                    "notice: MACBGAPPS_FIXTURE_DIR is set: using recorded test data, no real command runs"
+                );
                 fixture = match std::env::var_os("MACBGAPPS_FIXTURE_CALLS") {
                     Some(path) => h.log_calls_to(PathBuf::from(path)),
                     None => h,
