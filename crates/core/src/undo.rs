@@ -6,6 +6,7 @@
 //! A `state.json` that cannot be read or parsed is never overwritten, and it stops the
 //! change, because it may hold entries that we would lose.
 
+use std::fs::File;
 use std::path::PathBuf;
 
 use serde::{de::DeserializeOwned, Serialize};
@@ -50,7 +51,8 @@ pub(crate) fn restoring<E: Entry>(
     let entry: Option<E> = find(host, name)?;
     change(entry.as_ref())?;
     if entry.is_some() {
-        // An entry that stays is harmless: the next `saving` replaces it.
+        // The change is done, so a failed forget is not an error. The next `saving` replaces
+        // the entry.
         let _ = store::<E>(host, name, None);
     }
     Ok(())
@@ -91,6 +93,8 @@ fn read(host: &dyn Host) -> Result<Value, String> {
 
 /// Replaces the entry of this name (`Some`), or forgets it (`None`). All other content stays.
 fn store<E: Entry>(host: &dyn Host, name: &str, entry: Option<&E>) -> Result<(), String> {
+    // The app and the CLI can run at once. The lock ends when `_lock` drops.
+    let _lock = lock(host).map_err(|e| format!("locking state.json failed: {e}"))?;
     let mut all = read(host)?;
     let mut list: Vec<Value> = all[E::LIST].as_array().cloned().unwrap_or_default();
     list.retain(|e| e["name"] != name);
@@ -101,13 +105,56 @@ fn store<E: Entry>(host: &dyn Host, name: &str, entry: Option<&E>) -> Result<(),
     write(host, &all).map_err(|e| format!("saving state.json failed: {e}"))
 }
 
+/// Locks the app data folder, so no lock file is needed.
+fn lock(host: &dyn Host) -> std::io::Result<File> {
+    let dir = appdata::dir(host);
+    std::fs::create_dir_all(&dir)?;
+    let folder = File::open(dir)?;
+    folder.lock()?;
+    Ok(folder)
+}
+
 /// Writes to a temp file first, so a crash keeps the old file.
 fn write(host: &dyn Host, all: &Value) -> std::io::Result<()> {
-    std::fs::create_dir_all(appdata::dir(host))?;
     let path = path(host);
     let temp = path.with_extension("json.tmp");
     std::fs::write(&temp, format!("{all:#}"))?;
     std::fs::rename(&temp, &path).inspect_err(|_| {
         let _ = std::fs::remove_file(&temp);
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FixtureHost;
+    use serde::Deserialize;
+
+    #[derive(Serialize, Deserialize)]
+    struct Note {
+        name: String,
+    }
+
+    impl Entry for Note {
+        const LIST: &'static str = "notes";
+        fn name(&self) -> &str {
+            &self.name
+        }
+    }
+
+    #[test]
+    fn changes_that_run_at_once_keep_all_entries() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/basic");
+        let host = FixtureHost::new(dir.as_ref()).unwrap();
+        std::thread::scope(|threads| {
+            for n in 0..16 {
+                let host = &host;
+                threads.spawn(move || {
+                    let name = format!("note {n}");
+                    saving(host, &Note { name }, || Ok(())).unwrap();
+                });
+            }
+        });
+        assert_eq!(saved::<Note>(&host).unwrap().len(), 16);
+    }
 }

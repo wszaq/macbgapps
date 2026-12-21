@@ -1018,7 +1018,7 @@ fn a_failed_launchctl_list_keeps_the_library_items_and_gives_a_warning() {
 
 // Undo entries in state.json. In the `docker-restore` fixture, web has `on-failure:3`,
 // cache has `always`, and worker was switched off earlier: its `on-failure:5` is saved.
-// The file also holds a saved login item, which a container change must keep.
+// The file also holds the undo entry of a login item, which a container change must keep.
 
 fn old_app() -> serde_json::Value {
     serde_json::json!([{"name": "Old App", "path": "/Applications/Old App.app"}])

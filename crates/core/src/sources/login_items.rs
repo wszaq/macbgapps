@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{BgSource, ListError};
+use super::{error_text, BgSource, ListError};
 use crate::{undo, ApplyError, Host, Item, Source, Switch};
 
 pub(crate) struct LoginItems;
@@ -116,7 +116,7 @@ fn tell_system_events(host: &dyn Host, command: &str) -> Result<(), ApplyError> 
     let script = format!("tell application \"System Events\" to {command}");
     let out = host.run("osascript", &["-e", &script], None);
     if out.status != 0 {
-        return Err(ApplyError::Failed(out.stderr.trim().to_string()));
+        return Err(ApplyError::Failed(error_text("osascript", &out)));
     }
     Ok(())
 }
