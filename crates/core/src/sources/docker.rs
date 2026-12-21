@@ -2,10 +2,10 @@
 
 use std::collections::HashMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::{error_text, BgSource, ListError};
-use crate::{appdata, ApplyError, CmdOutput, Host, Item, Source, Switch};
+use crate::{appdata, undo, ApplyError, CmdOutput, Host, Item, Source, Switch};
 
 pub(crate) struct Docker;
 
@@ -62,22 +62,61 @@ impl BgSource for Docker {
         on: bool,
     ) -> Result<(), ApplyError> {
         let name = item.name.as_str();
-        let (program, args): (&str, Vec<&str>) = match (item.source, switch) {
-            (Source::Colima, _) => ("colima", vec![if on { "start" } else { "stop" }]),
-            (_, Switch::Active) => ("docker", vec![if on { "start" } else { "stop" }, name]),
-            (_, Switch::Autostart) => {
-                let old = restart_policy(host, name).unwrap_or_else(|| "unknown".into());
-                appdata::log_note(host, &item.id, &format!("old restart policy: {old}"));
-                let new = if on { "unless-stopped" } else { "no" };
-                ("docker", vec!["update", "--restart", new, name])
-            }
-        };
-        let out = host.run(program, &args, None);
-        if out.status == 0 {
-            return Ok(());
+        let verb = if on { "start" } else { "stop" };
+        match (item.source, switch) {
+            (Source::Colima, _) => run(host, "colima", &[verb]),
+            (_, Switch::Active) => run(host, "docker", &[verb, name]),
+            (_, Switch::Autostart) => set_autostart(host, item, on),
         }
-        let cmd = format!("{program} {}", args[0]);
-        Err(ApplyError::Failed(error_text(&cmd, &out)))
+    }
+}
+
+/// Runs a command that changes something.
+fn run(host: &dyn Host, program: &str, args: &[&str]) -> Result<(), ApplyError> {
+    let out = host.run(program, args, None);
+    if out.status == 0 {
+        return Ok(());
+    }
+    let cmd = format!("{program} {}", args[0]);
+    Err(ApplyError::Failed(error_text(&cmd, &out)))
+}
+
+/// The restart policy that a container had before Autostart off: its undo entry.
+#[derive(Serialize, Deserialize)]
+struct SavedPolicy {
+    name: String,
+    /// As `docker update --restart` takes it, e.g. `always` or `on-failure:3`.
+    policy: String,
+}
+
+impl undo::Entry for SavedPolicy {
+    const LIST: &'static str = "restart_policies";
+    fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+/// Off saves the restart policy and sets `no`. On sets the saved policy again, or
+/// `unless-stopped` if there is none.
+fn set_autostart(host: &dyn Host, item: &Item, on: bool) -> Result<(), ApplyError> {
+    let name = item.name.as_str();
+    let old = restart_policy(host, name)?;
+    // On must not replace a policy like `always`, and off must not save `no`.
+    if is_autostart(&old) == on {
+        return Ok(());
+    }
+    appdata::log_note(host, &item.id, &format!("old restart policy: {old}"));
+    let update = |policy: &str| run(host, "docker", &["update", "--restart", policy, name]);
+    if on {
+        undo::restoring(host, name, |saved: Option<&SavedPolicy>| {
+            update(saved.map_or("unless-stopped", |s| s.policy.as_str()))
+        })
+    } else {
+        let entry = SavedPolicy {
+            name: name.to_string(),
+            policy: old,
+        };
+        undo::saving(host, &entry, || update("no"))
     }
 }
 
@@ -101,7 +140,7 @@ fn containers(host: &dyn Host, out: &CmdOutput) -> Result<Vec<Item>, String> {
             source: Source::Container,
             detail: format!("{}, {}", ps.image, ps.status),
             active: Some(ps.state == "running"),
-            autostart: policies.get(&name).map(|p| p != "no" && !p.is_empty()),
+            autostart: policies.get(&name).map(|p| is_autostart(p)),
             schedule: None,
             last_exit: exit_code(&ps.status),
             pid: None,
@@ -136,15 +175,25 @@ fn restart_policies(host: &dyn Host, names: &[&str]) -> HashMap<String, String> 
         .collect()
 }
 
-fn restart_policy(host: &dyn Host, name: &str) -> Option<String> {
+fn is_autostart(policy: &str) -> bool {
+    !matches!(policy, "" | "no")
+}
+
+/// The restart policy of one container, as `docker update --restart` takes it.
+fn restart_policy(host: &dyn Host, name: &str) -> Result<String, ApplyError> {
     let args = [
         "inspect",
         "--format",
-        "{{.HostConfig.RestartPolicy.Name}}",
+        "{{.HostConfig.RestartPolicy.Name}}:{{.HostConfig.RestartPolicy.MaximumRetryCount}}",
         name,
     ];
     let out = host.run("docker", &args, None);
-    (out.status == 0).then(|| out.stdout.trim().to_string())
+    if out.status != 0 {
+        return Err(ApplyError::Failed(error_text("docker inspect", &out)));
+    }
+    let policy = out.stdout.trim();
+    // Only `on-failure` has a retry count, and 0 means no limit.
+    Ok(policy.strip_suffix(":0").unwrap_or(policy).to_string())
 }
 
 /// "Exited (137) 3 days ago" gives 137.

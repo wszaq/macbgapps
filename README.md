@@ -15,7 +15,7 @@ macbgapps is a macOS menu bar app and a CLI, written in Rust (Tauri 2). It lists
 - Switches for user LaunchAgents, Docker containers, the Colima VM, cron lines and Login Items.
 - Schedule, PID and last exit code of each LaunchAgent at a glance. A failed job shows its exit code in red.
 - The same core library drives the app and the `macbgapps` CLI, with `--json` output for scripts.
-- Safe by default: confirm before each change, an action log, a crontab backup before each cron edit, and the saved path of each Login Item that you switch off, so you can switch it on again.
+- Safe by default: confirm before each change, an action log, a crontab backup before each cron edit, and the saved path of each Login Item and restart policy of each container that you switch off, so you can switch it on again.
 - System agents and daemons in `/Library` are shown read-only, because a change needs admin rights.
 
 ## Requirements
@@ -72,7 +72,7 @@ Exit codes of `set`: 0 ok, 1 the action failed (the error is printed), 2 usage e
 | Source | Active | Autostart |
 |---|---|---|
 | launch-agent | `launchctl bootout` / `bootstrap` | `launchctl disable` / `enable` (the plist file is not changed) |
-| container | `docker stop` / `start` | `docker update --restart no` / `unless-stopped` |
+| container | `docker stop` / `start` | `docker update --restart no` / the restart policy it had before (`unless-stopped` if none was saved) |
 | colima | `colima stop` / `start` | none |
 | cron | comments the line out with `#macbgapps-off# ` / removes the marker | none |
 | login-item | read-only | deletes / re-creates the Login Item |
@@ -86,7 +86,7 @@ All files are in `~/Library/Application Support/macbgapps/`:
 
 - `actions.log`: one JSON line per action (time, id, switch, old, new, ok, error).
 - `backups/`: a copy of the crontab (`crontab-<UTC time>`) before each cron change.
-- `state.json`: what the app needs to undo a change, for example the path of a deleted Login Item.
+- `state.json`: what the app needs to undo a change, for example the path of a deleted Login Item or the restart policy of a container.
 - `bin/macbgapps-app`: the binary that `install-login.sh` installs.
 
 ## How it works
