@@ -4,6 +4,7 @@
 mod cron;
 mod docker;
 mod launch_agents;
+mod launchd;
 mod library;
 mod login_items;
 
