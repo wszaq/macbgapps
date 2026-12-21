@@ -1,15 +1,13 @@
 //! Login Items, through `osascript` and System Events. Only Autostart changes.
-//! Autostart off deletes the login item after it saves `{name, path, hidden}` in
-//! `state.json`, so Autostart on can make it again. Active (the app runs) is read-only.
+//! Autostart off deletes the login item after it saves `{name, path, hidden}` as an undo
+//! entry, so Autostart on can make it again. Active (the app runs) is read-only.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 
 use super::{BgSource, ListError};
-use crate::{appdata, ApplyError, Host, Item, Source, Switch};
+use crate::{undo, ApplyError, Host, Item, Source, Switch};
 
 pub(crate) struct LoginItems;
 
@@ -38,13 +36,18 @@ impl BgSource for LoginItems {
             .into_iter()
             .map(|e| (e.name, e.path, true))
             .collect();
-        for e in saved(host) {
+        // Without its undo entries the list is not complete, so that gives a warning.
+        let (saved, error) = match undo::saved::<Entry>(host) {
+            Ok(saved) => (saved, None),
+            Err(message) => (vec![], Some(message)),
+        };
+        for e in saved {
             if !entries.iter().any(|(name, _, _)| *name == e.name) {
                 entries.push((e.name, e.path, false));
             }
         }
         let running = running_apps(host);
-        Ok(entries
+        let items = entries
             .into_iter()
             .map(|(name, path, autostart)| {
                 let pid = running.get(path.trim_end_matches('/')).copied();
@@ -62,7 +65,11 @@ impl BgSource for LoginItems {
                     switches: vec![Switch::Autostart],
                 }
             })
-            .collect())
+            .collect();
+        match error {
+            None => Ok(items),
+            Some(message) => Err(ListError { items, message }),
+        }
     }
 
     fn apply(
@@ -75,46 +82,43 @@ impl BgSource for LoginItems {
         if item.autostart == Some(on) {
             return Ok(());
         }
-        let system_events = "tell application \"System Events\" to";
-        let before = saved(host).into_iter().find(|e| e.name == item.name);
-        let script = if on {
-            let entry = before
-                .as_ref()
-                .ok_or_else(|| ApplyError::Failed(format!("no saved path for {}", item.name)))?;
-            format!(
-                "{system_events} make login item at end with properties {{path:\"{}\", hidden:{}}}",
-                escape(&entry.path),
-                entry.hidden
-            )
-        } else {
-            // `Item` has no hidden flag, so read it again from System Events.
-            let entry = live(host)
-                .map_err(ApplyError::Failed)?
-                .into_iter()
-                .find(|e| e.name == item.name)
-                .ok_or_else(|| ApplyError::Failed(format!("{} is not a login item", item.name)))?;
-            save(host, &item.name, Some(&entry))
-                .map_err(|e| ApplyError::Failed(format!("saving state.json failed: {e}")))?;
-            format!(
-                "{system_events} delete login item \"{}\"",
-                escape(&item.name)
-            )
-        };
-        let out = host.run("osascript", &["-e", &script], None);
-        if out.status != 0 {
-            if !on {
-                // Put back what was saved before this call, or nothing.
-                // The delete error is the one to report.
-                let _ = save(host, &item.name, before.as_ref());
-            }
-            return Err(ApplyError::Failed(out.stderr.trim().to_string()));
-        }
         if on {
-            // The item is back. A saved entry that stays is harmless: the live item wins in `list`.
-            let _ = save(host, &item.name, None);
+            return undo::restoring(host, &item.name, |entry: Option<&Entry>| {
+                let entry = entry.ok_or_else(|| {
+                    ApplyError::Failed(format!("no saved path for {}", item.name))
+                })?;
+                tell_system_events(
+                    host,
+                    &format!(
+                        "make login item at end with properties {{path:\"{}\", hidden:{}}}",
+                        escape(&entry.path),
+                        entry.hidden
+                    ),
+                )
+            });
         }
-        Ok(())
+        // `Item` has no hidden flag, so read it again from System Events.
+        let entry = live(host)
+            .map_err(ApplyError::Failed)?
+            .into_iter()
+            .find(|e| e.name == item.name)
+            .ok_or_else(|| ApplyError::Failed(format!("{} is not a login item", item.name)))?;
+        undo::saving(host, &entry, || {
+            tell_system_events(
+                host,
+                &format!("delete login item \"{}\"", escape(&item.name)),
+            )
+        })
     }
+}
+
+fn tell_system_events(host: &dyn Host, command: &str) -> Result<(), ApplyError> {
+    let script = format!("tell application \"System Events\" to {command}");
+    let out = host.run("osascript", &["-e", &script], None);
+    if out.status != 0 {
+        return Err(ApplyError::Failed(out.stderr.trim().to_string()));
+    }
+    Ok(())
 }
 
 /// Makes text safe inside an AppleScript string.
@@ -122,27 +126,7 @@ fn escape(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-fn state_path(host: &dyn Host) -> PathBuf {
-    appdata::dir(host).join("state.json")
-}
-
-/// The content of `state.json`: an empty object if the file does not exist.
-/// A file that exists but cannot be read or parsed is an error: it may hold undo data.
-fn state(host: &dyn Host) -> Result<Value, String> {
-    let path = state_path(host);
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(json!({})),
-        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
-    };
-    match serde_json::from_str::<Value>(&text) {
-        Ok(all) if all.is_object() => Ok(all),
-        Ok(_) => Err(format!("{} is not a JSON object", path.display())),
-        Err(e) => Err(format!("{} does not parse: {e}", path.display())),
-    }
-}
-
-/// A login item as System Events gives it, or as `state.json` keeps it.
+/// A login item as System Events gives it, or as its undo entry keeps it.
 #[derive(Serialize, Deserialize)]
 struct Entry {
     name: String,
@@ -150,6 +134,13 @@ struct Entry {
     /// Old entries have no `hidden`: they read as false.
     #[serde(default)]
     hidden: bool,
+}
+
+impl undo::Entry for Entry {
+    const LIST: &'static str = "login_items";
+    fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 /// The login items in System Events now.
@@ -171,40 +162,6 @@ fn live(host: &dyn Host) -> Result<Vec<Entry>, String> {
             })
         })
         .collect())
-}
-
-/// The login items that we removed.
-fn saved(host: &dyn Host) -> Vec<Entry> {
-    let Ok(all) = state(host) else {
-        return vec![];
-    };
-    all["login_items"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|e| Entry::deserialize(e).ok())
-        .collect()
-}
-
-/// Saves a removed item (`Some`), or forgets the item (`None`).
-/// Other keys in `state.json` stay as they are. A `state.json` that does not parse stays
-/// as it is, and the save fails. The write goes to a temp file first, so a crash keeps the old file.
-fn save(host: &dyn Host, name: &str, entry: Option<&Entry>) -> std::io::Result<()> {
-    let mut all =
-        state(host).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    let mut list: Vec<Value> = all["login_items"].as_array().cloned().unwrap_or_default();
-    list.retain(|e| e["name"] != name);
-    if let Some(entry) = entry {
-        list.push(json!(entry));
-    }
-    all["login_items"] = Value::Array(list);
-    std::fs::create_dir_all(appdata::dir(host))?;
-    let path = state_path(host);
-    let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, serde_json::to_string_pretty(&all).unwrap())?;
-    std::fs::rename(&temp, &path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temp);
-    })
 }
 
 /// One `ps` call. Gives app path -> pid of the process in `<app>/Contents/MacOS/`.

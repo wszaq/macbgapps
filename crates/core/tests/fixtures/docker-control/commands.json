@@ -25,14 +25,14 @@
         "stderr": ""
       }
     ],
-    "docker inspect --format {{.HostConfig.RestartPolicy.Name}} web": {
+    "docker inspect --format {{.HostConfig.RestartPolicy.Name}}:{{.HostConfig.RestartPolicy.MaximumRetryCount}} web": {
       "status": 0,
-      "stdout": "always\n",
+      "stdout": "always:0\n",
       "stderr": ""
     },
-    "docker inspect --format {{.HostConfig.RestartPolicy.Name}} worker": {
+    "docker inspect --format {{.HostConfig.RestartPolicy.Name}}:{{.HostConfig.RestartPolicy.MaximumRetryCount}} worker": {
       "status": 0,
-      "stdout": "no\n",
+      "stdout": "no:0\n",
       "stderr": ""
     },
     "docker stop web": {

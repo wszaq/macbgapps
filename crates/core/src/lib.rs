@@ -5,6 +5,7 @@ mod appdata;
 mod fixture;
 mod host;
 mod sources;
+mod undo;
 
 use serde::{Serialize, Serializer};
 

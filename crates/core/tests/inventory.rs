@@ -1015,3 +1015,116 @@ fn a_failed_launchctl_list_keeps_the_library_items_and_gives_a_warning() {
         }]
     );
 }
+
+// Undo entries in state.json. In the `docker-restore` fixture, web has `on-failure:3`,
+// cache has `always`, and worker was switched off earlier: its `on-failure:5` is saved.
+// The file also holds a saved login item, which a container change must keep.
+
+fn old_app() -> serde_json::Value {
+    serde_json::json!([{"name": "Old App", "path": "/Applications/Old App.app"}])
+}
+
+fn docker_updates(host: &FixtureHost) -> Vec<String> {
+    let mut ran = commands(host);
+    ran.retain(|c| c.starts_with("docker update"));
+    ran
+}
+
+#[test]
+fn container_autostart_off_saves_the_restart_policy_with_its_retry_count() {
+    let host = fixture("docker-restore");
+    Inventory::new(&host)
+        .apply("container:web", Switch::Autostart, false)
+        .unwrap();
+    assert_eq!(docker_updates(&host), ["docker update --restart no web"]);
+    assert_eq!(
+        state_json(&host),
+        serde_json::json!({"login_items": old_app(), "restart_policies": [
+            {"name": "worker", "policy": "on-failure:5"},
+            {"name": "web", "policy": "on-failure:3"}]})
+    );
+}
+
+#[test]
+fn container_autostart_on_restores_the_saved_restart_policy_and_forgets_it() {
+    let host = fixture("docker-restore");
+    let now = Inventory::new(&host)
+        .apply("container:worker", Switch::Autostart, true)
+        .unwrap();
+    assert_eq!(
+        docker_updates(&host),
+        ["docker update --restart on-failure:5 worker"]
+    );
+    assert_eq!(now.autostart, Some(true));
+    assert_eq!(
+        state_json(&host),
+        serde_json::json!({"login_items": old_app(), "restart_policies": []})
+    );
+}
+
+#[test]
+fn container_autostart_that_is_already_in_the_wanted_state_changes_nothing() {
+    let host = fixture("docker-restore");
+    let before = state_json(&host);
+    let inv = Inventory::new(&host);
+    // `on` must not turn `always` into `unless-stopped`.
+    inv.apply("container:cache", Switch::Autostart, true)
+        .unwrap();
+    assert_eq!(docker_updates(&host), Vec::<String>::new());
+
+    // `off` must not replace the saved policy with `no`.
+    let host = fixture("docker-restore");
+    Inventory::new(&host)
+        .apply("container:worker", Switch::Autostart, false)
+        .unwrap();
+    assert_eq!(docker_updates(&host), Vec::<String>::new());
+    assert_eq!(state_json(&host), before);
+}
+
+#[test]
+fn a_failed_restart_policy_change_leaves_no_saved_policy() {
+    let host = fixture("docker-restore");
+    let before = state_json(&host);
+    let err = Inventory::new(&host)
+        .apply("container:cache", Switch::Autostart, false)
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ApplyError::Failed("Error response from daemon: cannot update cache".into())
+    );
+    assert_eq!(state_json(&host), before);
+}
+
+#[test]
+fn a_state_json_that_does_not_parse_stops_a_restart_policy_change() {
+    for (id, on) in [("container:web", false), ("container:worker", true)] {
+        let host = fixture("docker-restore");
+        let state = host
+            .home()
+            .join("Library/Application Support/macbgapps/state.json");
+        std::fs::write(&state, "{ not json").unwrap();
+        let err = Inventory::new(&host)
+            .apply(id, Switch::Autostart, on)
+            .unwrap_err();
+        assert!(
+            matches!(&err, ApplyError::Failed(t) if t.contains("state.json")),
+            "{id}: {err:?}"
+        );
+        assert_eq!(docker_updates(&host), Vec::<String>::new());
+        assert_eq!(std::fs::read_to_string(&state).unwrap(), "{ not json");
+    }
+}
+
+#[test]
+fn a_state_json_that_does_not_parse_gives_a_warning_and_the_live_login_items_still_list() {
+    let host = fixture("login-items");
+    let state = host
+        .home()
+        .join("Library/Application Support/macbgapps/state.json");
+    std::fs::write(&state, "{ not json").unwrap();
+    let listing = Inventory::new(&host).list(Some(Source::LoginItem));
+    assert_eq!(listing.items.len(), 3);
+    assert_eq!(listing.warnings.len(), 1);
+    assert_eq!(listing.warnings[0].source, "login-items");
+    assert!(listing.warnings[0].message.contains("state.json"));
+}

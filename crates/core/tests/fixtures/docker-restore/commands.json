@@ -1,0 +1,57 @@
+{
+  "uid": 501,
+  "commands": {
+    "docker ps -a --format {{json .}}": {
+      "status": 0,
+      "stdout": "{\"Names\": \"web\", \"Image\": \"example/web:1\", \"State\": \"running\", \"Status\": \"Up 2 hours\"}\n{\"Names\": \"worker\", \"Image\": \"example/worker:1\", \"State\": \"running\", \"Status\": \"Up 2 hours\"}\n{\"Names\": \"cache\", \"Image\": \"example/cache:1\", \"State\": \"running\", \"Status\": \"Up 2 hours\"}\n",
+      "stderr": ""
+    },
+    "docker inspect --format {{.Name}} {{.HostConfig.RestartPolicy.Name}} web worker cache": [
+      {
+        "status": 0,
+        "stdout": "/web on-failure\n/worker no\n/cache always\n",
+        "stderr": ""
+      },
+      {
+        "status": 0,
+        "stdout": "/web no\n/worker on-failure\n/cache always\n",
+        "stderr": ""
+      }
+    ],
+    "docker inspect --format {{.HostConfig.RestartPolicy.Name}}:{{.HostConfig.RestartPolicy.MaximumRetryCount}} web": {
+      "status": 0,
+      "stdout": "on-failure:3\n",
+      "stderr": ""
+    },
+    "docker inspect --format {{.HostConfig.RestartPolicy.Name}}:{{.HostConfig.RestartPolicy.MaximumRetryCount}} worker": {
+      "status": 0,
+      "stdout": "no:0\n",
+      "stderr": ""
+    },
+    "docker inspect --format {{.HostConfig.RestartPolicy.Name}}:{{.HostConfig.RestartPolicy.MaximumRetryCount}} cache": {
+      "status": 0,
+      "stdout": "always:0\n",
+      "stderr": ""
+    },
+    "docker update --restart no web": {
+      "status": 0,
+      "stdout": "web\n",
+      "stderr": ""
+    },
+    "docker update --restart on-failure:5 worker": {
+      "status": 0,
+      "stdout": "worker\n",
+      "stderr": ""
+    },
+    "docker update --restart no cache": {
+      "status": 1,
+      "stdout": "",
+      "stderr": "Error response from daemon: cannot update cache\n"
+    },
+    "colima status": {
+      "status": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  }
+}

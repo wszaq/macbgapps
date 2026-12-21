@@ -1,4 +1,4 @@
-//! The app data folder: `actions.log` (the action log), `backups/` and `state.json`.
+//! The app data folder: `actions.log` (the action log), `backups/` and `state.json` (see `undo`).
 
 use std::io::Write;
 use std::path::PathBuf;
