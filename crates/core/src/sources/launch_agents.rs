@@ -1,6 +1,6 @@
 //! User LaunchAgents: `~/Library/LaunchAgents/*.plist`. The launchd work is in `launchd`.
 
-use super::launchd::{self, Know};
+use super::launchd::{self, Domain};
 use super::{BgSource, ListError};
 use crate::{ApplyError, Host, Item, Source, Switch};
 
@@ -20,12 +20,7 @@ impl BgSource for LaunchAgents {
     }
 
     fn list(&self, host: &dyn Host) -> Result<Vec<Item>, ListError> {
-        launchd::scan(
-            host,
-            &dir(host),
-            Source::LaunchAgent,
-            Know::LoadedAndAutostart,
-        )
+        launchd::scan(host, &dir(host), Source::LaunchAgent, Domain::Gui)
     }
 
     fn apply(

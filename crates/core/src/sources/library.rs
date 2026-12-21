@@ -3,7 +3,7 @@
 //! The agents load in the gui domain, so `launchctl list` gives their state.
 //! The daemons live in the system domain, which needs admin to read: no state.
 
-use super::launchd::{self, Know};
+use super::launchd::{self, Domain};
 use super::{BgSource, ListError};
 use crate::{ApplyError, Host, Item, Source, Switch};
 
@@ -24,13 +24,13 @@ impl BgSource for Library {
             host,
             &lib.join("LaunchAgents"),
             Source::SystemAgent,
-            Know::Loaded,
+            Domain::Gui,
         );
         let daemons = launchd::scan(
             host,
             &lib.join("LaunchDaemons"),
             Source::SystemDaemon,
-            Know::Nothing,
+            Domain::System,
         );
         let (mut items, message) = match agents {
             Ok(items) => (items, None),

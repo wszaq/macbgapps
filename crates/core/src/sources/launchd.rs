@@ -1,8 +1,6 @@
 //! Everything about launchd: reading job plists, asking `launchctl` for the
 //! state of jobs, and starting, stopping and enabling them.
-//! The sources (`LaunchAgents`, `Library`) only pick a folder and a `Know` level.
-//! The user domain is `gui/<uid>`. The system domain needs admin to read, so
-//! daemons are listed without state.
+//! The sources (`LaunchAgents`, `Library`) only pick a folder and a `Domain`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -12,53 +10,56 @@ use plist::{Dictionary, Value};
 use super::{error_text, ListError};
 use crate::{ApplyError, Host, Item, Source, Switch};
 
-/// How much launchd state `scan` asks for.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Know {
-    /// Plists only: active, autostart and exit status stay unknown.
-    Nothing,
-    /// Also whether the job is loaded in the gui domain, its pid and last exit.
-    Loaded,
-    /// `Loaded`, plus whether autostart is enabled (`launchctl print-disabled`).
-    LoadedAndAutostart,
+/// The launchd domain that the jobs of a folder load in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Domain {
+    /// `gui/<uid>`: the agents of the logged-in user, also those in `/Library`.
+    Gui,
+    /// The system domain. It needs admin to read, so its jobs have no state.
+    System,
 }
 
-/// Lists the job plists in `dir` and fills in the state that `know` asks for.
+/// Lists the job plists in `dir` with the state that `domain` lets us read.
 /// A failed `launchctl` call keeps the scanned plists, with that state unknown.
 pub(super) fn scan(
     host: &dyn Host,
     dir: &Path,
     source: Source,
-    know: Know,
+    domain: Domain,
 ) -> Result<Vec<Item>, ListError> {
     let mut items = scan_plists(dir, source);
-    if know == Know::Nothing || items.is_empty() {
+    // Only the user's own agents have an autostart switch, so only they need its state.
+    let has_autostart = source == Source::LaunchAgent;
+    // An empty user folder still asks launchctl, so that a broken launchctl gives a warning.
+    if domain == Domain::System || (items.is_empty() && !has_autostart) {
         return Ok(items);
     }
-    let loaded = launchctl_list(host);
-    if let Ok(loaded) = &loaded {
-        for item in &mut items {
-            let state = loaded.get(&item.name);
-            item.active = Some(state.is_some());
-            item.pid = state.and_then(|s| s.0);
-            item.last_exit = state.map(|s| s.1);
-        }
-    }
-    let disabled = if know == Know::LoadedAndAutostart {
-        disabled_labels(host, &gui_domain(host))
-    } else {
-        Ok(Default::default())
-    };
-    if know == Know::LoadedAndAutostart {
-        if let Ok(disabled) = &disabled {
+    let mut error = None;
+    match launchctl_list(host) {
+        Ok(loaded) => {
             for item in &mut items {
-                item.autostart = Some(!disabled.contains(&item.name));
+                let state = loaded.get(&item.name);
+                item.active = Some(state.is_some());
+                item.pid = state.and_then(|s| s.0);
+                item.last_exit = state.map(|s| s.1);
             }
         }
+        Err(message) => error = Some(message),
     }
-    match (loaded, disabled) {
-        (Ok(_), Ok(_)) => Ok(items),
-        (Err(message), _) | (_, Err(message)) => Err(ListError { items, message }),
+    if has_autostart {
+        match disabled_labels(host, &gui_domain(host)) {
+            Ok(disabled) => {
+                for item in &mut items {
+                    item.autostart = Some(!disabled.contains(&item.name));
+                }
+            }
+            // The first error is the one that shows.
+            Err(message) => error = error.or(Some(message)),
+        }
+    }
+    match error {
+        None => Ok(items),
+        Some(message) => Err(ListError { items, message }),
     }
 }
 
@@ -291,4 +292,94 @@ fn calendar_text(d: &Dictionary) -> String {
         (None, None) => "every minute".to_string(),
     });
     words.join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::CmdOutput;
+    use std::cell::RefCell;
+
+    /// Gives the same answer to each command and records the commands.
+    struct StubHost {
+        out: CmdOutput,
+        calls: RefCell<Vec<String>>,
+    }
+
+    impl StubHost {
+        fn new(status: i32, stdout: &str, stderr: &str) -> StubHost {
+            StubHost {
+                out: CmdOutput {
+                    status,
+                    stdout: stdout.into(),
+                    stderr: stderr.into(),
+                },
+                calls: RefCell::new(vec![]),
+            }
+        }
+    }
+
+    impl Host for StubHost {
+        fn run(&self, program: &str, args: &[&str], _: Option<&str>) -> CmdOutput {
+            let call = format!("{program} {}", args.join(" "));
+            self.calls.borrow_mut().push(call);
+            self.out.clone()
+        }
+        fn home(&self) -> PathBuf {
+            PathBuf::new()
+        }
+        fn uid(&self) -> u32 {
+            501
+        }
+    }
+
+    #[test]
+    fn launchctl_list_skips_the_header_and_reads_a_dash_as_no_pid() {
+        let text = "PID\tStatus\tLabel\n42\t0\tcom.a\n-\t-9\tcom.b\nnot a job line\n";
+        let jobs = launchctl_list(&StubHost::new(0, text, "")).unwrap();
+        assert_eq!(jobs.len(), 2);
+        assert_eq!(jobs["com.a"], (Some(42), 0));
+        assert_eq!(jobs["com.b"], (None, -9));
+    }
+
+    #[test]
+    fn disabled_labels_keeps_only_the_disabled_lines() {
+        let text = "disabled services = {\n\t\"com.a\" => disabled\n\t\"com.b\" => enabled\n}\n";
+        let labels = disabled_labels(&StubHost::new(0, text, ""), "gui/501").unwrap();
+        assert_eq!(labels, HashSet::from(["com.a".to_string()]));
+    }
+
+    #[test]
+    fn an_empty_user_folder_still_reports_a_broken_launchctl() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = StubHost::new(1, "", "boom");
+        let result = scan(&host, dir.path(), Source::LaunchAgent, Domain::Gui);
+        let error = result.err().unwrap();
+        assert_eq!(error.message, "launchctl list failed: boom");
+        assert_eq!(
+            *host.calls.borrow(),
+            ["launchctl list", "launchctl print-disabled gui/501"]
+        );
+    }
+
+    #[test]
+    fn an_empty_library_agents_folder_does_not_run_launchctl() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = StubHost::new(1, "", "boom");
+        let result = scan(&host, dir.path(), Source::SystemAgent, Domain::Gui);
+        assert!(result.is_ok_and(|items| items.is_empty()));
+        assert!(host.calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn system_domain_jobs_list_without_state_and_without_launchctl() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("com.a.plist"), "not a plist").unwrap();
+        let host = StubHost::new(1, "", "boom");
+        let result = scan(&host, dir.path(), Source::SystemDaemon, Domain::System);
+        let items = result.ok().unwrap();
+        assert_eq!(items[0].name, "com.a");
+        assert_eq!((items[0].active, items[0].autostart), (None, None));
+        assert!(host.calls.borrow().is_empty());
+    }
 }
