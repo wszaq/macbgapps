@@ -32,6 +32,13 @@ impl BgSource for Cron {
         on: bool,
     ) -> Result<(), ApplyError> {
         let old = read(host).map_err(ApplyError::Failed)?;
+        // `Host` puts this character in place of bytes that are not UTF-8. Writing it back would
+        // destroy the original text, and the backup would not have it either.
+        if old.contains(char::REPLACEMENT_CHARACTER) {
+            return Err(ApplyError::Failed(
+                "the crontab has text that is not UTF-8: change it with `crontab -e`".into(),
+            ));
+        }
         let Some((index, entry)) = entries(&old).into_iter().find(|(_, i)| i.id == item.id) else {
             return Ok(());
         };
@@ -56,7 +63,7 @@ impl BgSource for Cron {
 
 /// The crontab text. A user with no crontab has an empty one.
 fn read(host: &dyn Host) -> Result<String, String> {
-    let out = host.run("crontab", &["-l"], None);
+    let out = host.query("crontab", &["-l"]);
     if out.status == 0 {
         Ok(out.stdout)
     } else if out.stderr.contains("no crontab for") {

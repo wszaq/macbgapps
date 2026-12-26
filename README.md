@@ -63,9 +63,9 @@ macbgapps set launch-agent:com.example.job active off          # asks y/n
 macbgapps set launch-agent:com.example.job autostart off --yes # no prompt
 ```
 
-`list --json` prints `{"items":[...],"warnings":[...]}`. A source that cannot be read gives a warning, not an error. Each item has `id`, `source`, `name`, `detail`, `active`, `autostart` (true, false or null), `schedule`, `last_exit`, `pid`, `read_only` and `switches`.
+`list --json` prints `{"items":[...],"warnings":[...]}`. A source that cannot be read, or that gives no answer in 30 seconds, gives a warning, not an error. Each item has `id`, `source`, `name`, `detail`, `active`, `autostart` (true, false or null), `schedule`, `last_exit`, `pid`, `read_only` and `switches`.
 
-Exit codes of `set`: 0 ok, 1 the action failed (the error is printed), 2 usage error, unknown id, or a switch that the item does not have, 3 declined at the prompt. `list` exits 0, or 2 on a usage error.
+Exit codes of `set`: 0 ok, 1 the action failed (the error is printed), 2 usage error, unknown id, or a switch that the item does not have, 3 declined at the prompt. If the command worked but the item still shows the old state, for example a container that stops again at once, `set` prints a warning and exits 0. `list` exits 0, or 2 on a usage error.
 
 ## What each switch does
 

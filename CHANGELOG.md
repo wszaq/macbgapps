@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A command that only reads and hangs, for example `docker ps` with a stuck daemon, is stopped after 30 seconds and gives a warning. Before, one stuck source blocked the whole list, and the open popover started one more list call every 5 seconds.
+- Docker: the error text of Docker 29 for a daemon that is down is known, so it gives no warning and Colima shows "Docker daemon down" again.
+- Cron: a crontab with text that is not UTF-8 is not changed. Before, a switch replaced those characters, in the backup too.
+- CLI: `set` no longer says "is now on" when the item still shows off after the change. It prints a warning.
+- `scripts/install-login.sh`: an update waits until the old app is gone and puts the new binary in a new file. Before, the load could fail with error 5 and leave the app off.
 - Docker: Autostart on puts back the restart policy that the container had before Autostart off, with its retry count. Before, it always set `unless-stopped`. Autostart on for a container that already has a restart policy no longer replaces that policy. If `state.json` or the current policy cannot be read, the change stops with an error.
 - `state.json`: changes that run at the same time, from the app and the CLI, no longer lose each other's saved data.
 - Login Items: a `state.json` that does not parse now gives a warning in the list. Before, the switched-off items disappeared without a message.

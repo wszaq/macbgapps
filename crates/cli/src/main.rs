@@ -141,8 +141,20 @@ fn set(inventory: &Inventory, id: &str, switch: Switch, on: bool, yes: bool) -> 
         }
     }
     match inventory.apply(id, switch, on) {
-        Ok(_) => {
-            println!("{id} {name} is now {}", word(on));
+        Ok(item) => {
+            let now = match switch {
+                Switch::Active => item.active,
+                Switch::Autostart => item.autostart,
+            };
+            if now == Some(!on) {
+                // For example a container that starts and stops again at once.
+                eprintln!(
+                    "warning: the command worked, but {id} {name} still shows {}",
+                    word(!on)
+                );
+            } else {
+                println!("{id} {name} is now {}", word(on));
+            }
             ExitCode::SUCCESS
         }
         Err(e) => fail(&e),

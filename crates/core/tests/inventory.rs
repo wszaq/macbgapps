@@ -386,6 +386,15 @@ fn a_down_docker_daemon_gives_no_containers_and_no_warning() {
     assert_eq!(vm.detail, "Docker daemon down");
 }
 
+#[test]
+fn a_down_daemon_is_also_known_by_the_error_text_of_docker_29() {
+    let host = fixture("docker-down-29");
+    let listing = Inventory::new(&host).list(Some(Source::Colima));
+    assert_eq!(listing.warnings, vec![]);
+    let vm = item(&listing.items, "colima:default");
+    assert_eq!(vm.detail, "Docker daemon down");
+}
+
 // Cron source. The `cron` fixture crontab has comments, env lines, a blank
 // line, three active entries and one entry that is switched off by our marker.
 
@@ -1127,4 +1136,14 @@ fn a_state_json_that_does_not_parse_gives_a_warning_and_the_live_login_items_sti
     assert_eq!(listing.warnings.len(), 1);
     assert_eq!(listing.warnings[0].source, "login-items");
     assert!(listing.warnings[0].message.contains("state.json"));
+}
+
+#[test]
+fn a_crontab_that_is_not_utf8_is_never_written_back() {
+    let host = fixture("cron-not-utf8");
+    let error = Inventory::new(&host)
+        .apply(SYNC, Switch::Active, false)
+        .unwrap_err();
+    assert!(error.to_string().contains("not UTF-8"), "{error}");
+    assert!(!commands(&host).contains(&"crontab -".to_string()));
 }

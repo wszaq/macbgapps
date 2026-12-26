@@ -16,6 +16,7 @@ const errors = {};
 let listing = { items: [], warnings: [] };
 let visible = false;
 let busy = false;
+let loading = false; // one list call at a time: a slow one must not pile up
 let applied = 0; // counts applies, so a list call older than an apply is dropped
 
 const $ = (id) => document.getElementById(id);
@@ -28,7 +29,8 @@ function el(tag, cls, text) {
 }
 
 async function load() {
-  if (busy) return;
+  if (busy || loading) return;
+  loading = true;
   const seen = applied;
   let fresh;
   try {
@@ -36,6 +38,7 @@ async function load() {
   } catch (e) {
     fresh = { items: [], warnings: [{ source: "app", message: String(e) }] };
   }
+  loading = false;
   // A toggle or apply that started during the call wins over this old list.
   if (busy || seen !== applied) return;
   listing = fresh;

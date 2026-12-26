@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use super::{error_text, BgSource, ListError};
+use crate::host::TIMED_OUT;
 use crate::{appdata, undo, ApplyError, CmdOutput, Host, Item, Source, Switch};
 
 pub(crate) struct Docker;
@@ -22,6 +23,12 @@ struct Ps {
     status: String,
 }
 
+/// What `docker` prints when the daemon is down: before version 29, and since.
+const DOWN: [&str; 2] = [
+    "Cannot connect to the Docker daemon",
+    "failed to connect to the docker API",
+];
+
 impl BgSource for Docker {
     fn name(&self) -> &'static str {
         "docker"
@@ -33,9 +40,9 @@ impl BgSource for Docker {
 
     /// A failing `docker ps` never hides the Colima item, so Colima can start Docker again.
     fn list(&self, host: &dyn Host) -> Result<Vec<Item>, ListError> {
-        let out = host.run("docker", &["ps", "-a", "--format", "{{json .}}"], None);
+        let out = host.query("docker", &["ps", "-a", "--format", "{{json .}}"]);
         // A missing `docker` or a down daemon gives no containers and no warning.
-        let down = out.status == 127 || out.stderr.contains("Cannot connect to the Docker daemon");
+        let down = out.status == 127 || DOWN.iter().any(|text| out.stderr.contains(text));
         let containers = if down {
             Ok(vec![])
         } else {
@@ -164,7 +171,7 @@ fn restart_policies(host: &dyn Host, names: &[&str]) -> HashMap<String, String> 
         "{{.Name}} {{.HostConfig.RestartPolicy.Name}}",
     ];
     args.extend(names);
-    let out = host.run("docker", &args, None);
+    let out = host.query("docker", &args);
     out.stdout
         .lines()
         .filter_map(|line| {
@@ -187,7 +194,7 @@ fn restart_policy(host: &dyn Host, name: &str) -> Result<String, ApplyError> {
         "{{.HostConfig.RestartPolicy.Name}}:{{.HostConfig.RestartPolicy.MaximumRetryCount}}",
         name,
     ];
-    let out = host.run("docker", &args, None);
+    let out = host.query("docker", &args);
     if out.status != 0 {
         return Err(ApplyError::Failed(error_text("docker inspect", &out)));
     }
@@ -204,7 +211,7 @@ fn exit_code(status: &str) -> Option<i32> {
 
 /// The Colima VM. No item if `colima` is not installed.
 fn colima(host: &dyn Host, docker_down: bool) -> Option<Item> {
-    let out = host.run("colima", &["status"], None);
+    let out = host.query("colima", &["status"]);
     if out.status == 127 {
         return None;
     }
@@ -217,7 +224,7 @@ fn colima(host: &dyn Host, docker_down: bool) -> Option<Item> {
         } else {
             "Docker runtime VM (default profile)".into()
         },
-        active: Some(out.status == 0),
+        active: (out.status != TIMED_OUT).then_some(out.status == 0),
         autostart: None,
         schedule: None,
         last_exit: None,
