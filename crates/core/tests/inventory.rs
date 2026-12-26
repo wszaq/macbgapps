@@ -1137,3 +1137,13 @@ fn a_state_json_that_does_not_parse_gives_a_warning_and_the_live_login_items_sti
     assert_eq!(listing.warnings[0].source, "login-items");
     assert!(listing.warnings[0].message.contains("state.json"));
 }
+
+#[test]
+fn a_crontab_that_is_not_utf8_is_never_written_back() {
+    let host = fixture("cron-not-utf8");
+    let error = Inventory::new(&host)
+        .apply(SYNC, Switch::Active, false)
+        .unwrap_err();
+    assert!(error.to_string().contains("not UTF-8"), "{error}");
+    assert!(!commands(&host).contains(&"crontab -".to_string()));
+}

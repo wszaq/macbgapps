@@ -1,0 +1,12 @@
+{
+  "uid": 501,
+  "commands": {
+    "crontab -l": {
+      "status": 0,
+      "stdout": "# za��\n*/15 * * * * /opt/sync.sh --quiet\n"
+    },
+    "crontab -": {
+      "status": 0
+    }
+  }
+}
