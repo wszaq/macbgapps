@@ -286,6 +286,17 @@ fn set_stops_a_container() {
 }
 
 #[test]
+fn set_does_not_say_on_when_the_container_stopped_again() {
+    let args = ["container:job", "active", "on", "--yes"];
+    let (assert, ran) = run_set("docker-start-exits", &args, "");
+    assert
+        .success()
+        .stdout(contains("is now on").not())
+        .stderr(contains("container:job active still shows off"));
+    assert!(ran.contains(&"docker start job".to_string()), "{ran:?}");
+}
+
+#[test]
 fn set_cron_off_with_yes_writes_the_crontab_through_stdin() {
     // The CLI looks the item up for the prompt too, so `cron-cli` answers
     // `crontab -l` four times: lookup, lookup, read, list.
