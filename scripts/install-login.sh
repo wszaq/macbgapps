@@ -32,8 +32,16 @@ esac
 
 (cd "$ROOT" && cargo build -q --release -p macbgapps-app)
 launchctl bootout "$TARGET" 2>/dev/null || true
+# bootout can return before the old app is gone, and then bootstrap fails with error 5.
+for _ in $(seq 50); do
+  launchctl print "$TARGET" >/dev/null 2>&1 || break
+  sleep 0.2
+done
 mkdir -p "$BIN_DIR" "$(dirname "$PLIST")"
-cp "$ROOT/target/release/macbgapps-app" "$BIN"
+# A new file, not new content in the old one: macOS remembers the code signature of a file that
+# ran, and stops a binary that was overwritten in place.
+cp "$ROOT/target/release/macbgapps-app" "$BIN.new"
+mv -f "$BIN.new" "$BIN"
 
 cat >"$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
