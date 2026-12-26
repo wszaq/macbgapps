@@ -22,6 +22,12 @@ struct Ps {
     status: String,
 }
 
+/// What `docker` prints when the daemon is down: before version 29, and since.
+const DOWN: [&str; 2] = [
+    "Cannot connect to the Docker daemon",
+    "failed to connect to the docker API",
+];
+
 impl BgSource for Docker {
     fn name(&self) -> &'static str {
         "docker"
@@ -35,7 +41,7 @@ impl BgSource for Docker {
     fn list(&self, host: &dyn Host) -> Result<Vec<Item>, ListError> {
         let out = host.run("docker", &["ps", "-a", "--format", "{{json .}}"], None);
         // A missing `docker` or a down daemon gives no containers and no warning.
-        let down = out.status == 127 || out.stderr.contains("Cannot connect to the Docker daemon");
+        let down = out.status == 127 || DOWN.iter().any(|text| out.stderr.contains(text));
         let containers = if down {
             Ok(vec![])
         } else {

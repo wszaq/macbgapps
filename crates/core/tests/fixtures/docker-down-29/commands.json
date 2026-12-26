@@ -1,0 +1,13 @@
+{
+  "uid": 501,
+  "commands": {
+    "docker ps -a --format {{json .}}": {
+      "status": 1,
+      "stderr": "failed to connect to the docker API at unix:///Users/me/.colima/default/docker.sock; check if the path is correct and if the daemon is running: dial unix /Users/me/.colima/default/docker.sock: connect: no such file or directory\n"
+    },
+    "colima status": {
+      "status": 1,
+      "stderr": "time=\"2026-12-26T20:00:00+01:00\" level=fatal msg=\"colima is not running\"\n"
+    }
+  }
+}

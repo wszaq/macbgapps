@@ -386,6 +386,15 @@ fn a_down_docker_daemon_gives_no_containers_and_no_warning() {
     assert_eq!(vm.detail, "Docker daemon down");
 }
 
+#[test]
+fn a_down_daemon_is_also_known_by_the_error_text_of_docker_29() {
+    let host = fixture("docker-down-29");
+    let listing = Inventory::new(&host).list(Some(Source::Colima));
+    assert_eq!(listing.warnings, vec![]);
+    let vm = item(&listing.items, "colima:default");
+    assert_eq!(vm.detail, "Docker daemon down");
+}
+
 // Cron source. The `cron` fixture crontab has comments, env lines, a blank
 // line, three active entries and one entry that is switched off by our marker.
 
