@@ -110,7 +110,7 @@ fn gui_domain(host: &dyn Host) -> String {
 
 /// Parses `launchctl print-disabled <domain>`: lines like `"label" => disabled`.
 fn disabled_labels(host: &dyn Host, domain: &str) -> Result<HashSet<String>, String> {
-    let out = host.run("launchctl", &["print-disabled", domain], None);
+    let out = host.query("launchctl", &["print-disabled", domain]);
     if out.status != 0 {
         return Err(format!(
             "launchctl print-disabled {domain} failed: {}",
@@ -128,7 +128,7 @@ fn disabled_labels(host: &dyn Host, domain: &str) -> Result<HashSet<String>, Str
 /// Parses `launchctl list`: a header line, then `PID<TAB>Status<TAB>Label`.
 /// The PID is `-` when the job does not run. Gives label -> (pid, last exit).
 fn launchctl_list(host: &dyn Host) -> Result<HashMap<String, (Option<u32>, i32)>, String> {
-    let out = host.run("launchctl", &["list"], None);
+    let out = host.query("launchctl", &["list"]);
     if out.status != 0 {
         return Err(format!("launchctl list failed: {}", out.stderr.trim()));
     }

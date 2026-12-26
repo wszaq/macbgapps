@@ -146,7 +146,7 @@ impl undo::Entry for Entry {
 /// The login items in System Events now.
 fn live(host: &dyn Host) -> Result<Vec<Entry>, String> {
     let args: Vec<&str> = LIST_SCRIPT.iter().flat_map(|l| ["-e", *l]).collect();
-    let out = host.run("osascript", &args, None);
+    let out = host.query("osascript", &args);
     if out.status != 0 {
         return Err(format!("osascript failed: {}", out.stderr.trim()));
     }
@@ -166,7 +166,7 @@ fn live(host: &dyn Host) -> Result<Vec<Entry>, String> {
 
 /// One `ps` call. Gives app path -> pid of the process in `<app>/Contents/MacOS/`.
 fn running_apps(host: &dyn Host) -> HashMap<String, u32> {
-    let out = host.run("ps", &["-axo", "pid=,comm="], None);
+    let out = host.query("ps", &["-axo", "pid=,comm="]);
     let mut apps = HashMap::new();
     for line in out.stdout.lines() {
         let Some((pid, comm)) = line.trim_start().split_once(' ') else {

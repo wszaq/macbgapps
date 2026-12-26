@@ -63,7 +63,7 @@ impl BgSource for Cron {
 
 /// The crontab text. A user with no crontab has an empty one.
 fn read(host: &dyn Host) -> Result<String, String> {
-    let out = host.run("crontab", &["-l"], None);
+    let out = host.query("crontab", &["-l"]);
     if out.status == 0 {
         Ok(out.stdout)
     } else if out.stderr.contains("no crontab for") {

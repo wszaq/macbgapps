@@ -1,0 +1,20 @@
+{
+  "uid": 501,
+  "commands": {
+    "docker ps -a --format {{json .}}": {
+      "status": 0,
+      "stdout": "{\"Names\": \"job\", \"Image\": \"job:1\", \"State\": \"exited\", \"Status\": \"Exited (1) 1 second ago\"}\n"
+    },
+    "docker inspect --format {{.Name}} {{.HostConfig.RestartPolicy.Name}} job": {
+      "status": 0,
+      "stdout": "/job no\n"
+    },
+    "docker start job": {
+      "status": 0,
+      "stdout": "job\n"
+    },
+    "colima status": {
+      "status": 127
+    }
+  }
+}
